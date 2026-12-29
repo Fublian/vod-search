@@ -1,5 +1,6 @@
 import * as api from "./api.js";
-import type { Result, SearchResponse, Status, Video, VideoKey } from "./api.js";
+import type { AI, Result, SearchResponse, Status, Video, VideoKey } from "./api.js";
+import { inUse, onChange, updateAI } from "./ai.js";
 import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
 import * as transcript from "./transcript.js";
@@ -29,7 +30,10 @@ function openTab(name: Tab) {
     $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
     $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
   }
-  if (name === "settings" && !programStopped) void updateSettings();
+  if (name === "settings" && !programStopped) {
+    void updateSettings();
+    void updateAI();
+  }
   if (name === "transcript") {
     transcript.scrollToCurrent();
     void loadTranscript();
@@ -125,6 +129,7 @@ function show(next: Video) {
 function showControls(v: Video | null) {
   const working = v !== null && api.isWorking(v.state);
   $("search").hidden = !hasText(v);
+  showMode();
   $("search-empty").hidden = hasText(v);
   $("transcript-empty").hidden = hasText(v);
   $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
@@ -199,7 +204,61 @@ function clearResults() {
   $("results").replaceChildren();
   $("related-list").replaceChildren();
   $("related").hidden = true;
+  $("notice").textContent = "";
+  $("left-out").hidden = true;
+  $("whole").hidden = true;
+  $("searching").hidden = true;
+  if (aiSearch) void api.stopAISearch(aiSearch).catch(() => {});
+  aiSearch = "";
 }
+
+// ---------- which way to search ----------
+
+type Mode = "ai" | "text";
+let ai: AI | null = null;
+let chosen: Mode | undefined; // by the user; until then AI is used once it is set up
+let aiSearch = ""; // the id of the one that is running
+
+const mode = (): Mode => chosen ?? (ai && inUse(ai).ready ? "ai" : "text");
+const modeInputs = document.querySelectorAll<HTMLInputElement>("input[name=mode]");
+
+function showMode() {
+  const usable = hasText(video) && ai !== null;
+  $("modes").hidden = !usable;
+  for (const input of modeInputs) input.checked = input.value === mode();
+  const wanted = usable && mode() === "ai";
+  const active = ai && inUse(ai);
+  $("ai-setup-link").hidden = !wanted || active!.ready;
+  $<HTMLButtonElement>("search-button").disabled = wanted && !active!.ready;
+  $("ai-note").textContent = !wanted ? "" : !active!.ready
+    ? "AI finds a subject even if the word itself is never said. Install one on this PC, or use your own key."
+    : active!.private ? "" : `Sends parts of the transcript to ${active!.label}.`;
+}
+
+for (const input of modeInputs) {
+  input.onchange = () => {
+    chosen = input.value as Mode;
+    void chrome.storage.local.set({ mode: chosen });
+    showMode();
+    // The same question the other way. AI only shows an earlier answer; a new one takes a press on Search.
+    const query = $<HTMLInputElement>("query").value.trim();
+    clearResults();
+    if (current && query) void runSearch(current, query, false, true);
+  };
+}
+$("ai-setup-link").onclick = () => openTab("settings");
+onChange((next) => {
+  ai = next;
+  showMode();
+});
+
+/** Only once there is something to search, because asking starts the companion. */
+async function loadMode() {
+  chosen = (await chrome.storage.local.get("mode")).mode as Mode | undefined;
+  ai = await api.getAI().catch(() => null);
+  showMode();
+}
+let modeLoaded: Promise<void> | undefined;
 
 $("search").onsubmit = (event) => {
   event.preventDefault();
@@ -211,18 +270,46 @@ $("search").onsubmit = (event) => {
   void runSearch(current, query);
 };
 
-async function runSearch(key: VideoKey, query: string) {
+/** earlierOnly: with AI, only show an answer from before instead of starting it. */
+async function runSearch(key: VideoKey, query: string, whole = false, earlierOnly = false) {
   const mine = ++searches;
   $("error").textContent = "";
   try {
-    const found = await api.search(key, query);
-    if (mine === searches) showResults(key, found);
+    const found = mode() === "ai" ? await askAI(mine, key, query, whole, earlierOnly) : await api.search(key, query);
+    if (mine === searches && found) showResults(key, found, query);
   } catch (e) {
     if (mine !== searches) return;
     $("outcome").textContent = "";
     $("error").textContent = message(e);
+  } finally {
+    if (mine === searches) $("searching").hidden = true;
   }
 }
+
+async function askAI(mine: number, key: VideoKey, query: string, whole: boolean, earlierOnly: boolean) {
+  let search = await api.startAISearch(key, query, whole, earlierOnly);
+  while (search.state === "working") {
+    if (mine !== searches) {
+      void api.stopAISearch(search.id).catch(() => {});
+      return null;
+    }
+    aiSearch = search.id;
+    $("outcome").textContent = "";
+    $("searching").hidden = false;
+    $("step").textContent = search.step;
+    await new Promise((r) => setTimeout(r, 400));
+    search = await api.getAISearch(search.id);
+  }
+  if (mine !== searches) return null;
+  aiSearch = "";
+  if (search.state === "failed") throw new Error(search.step);
+  if (search.state === "stopped") $("outcome").textContent = "Stopped";
+  return search.result;
+}
+
+$("stop-search").onclick = () => {
+  if (aiSearch) void api.stopAISearch(aiSearch).catch(() => {});
+};
 
 // The last search of each video is remembered, and done again when the panel opens.
 type Saved = Record<string, string>;
@@ -236,45 +323,62 @@ async function saveSearch(key: VideoKey, query: string) {
 }
 
 async function restoreSearch(key: VideoKey) {
+  await (modeLoaded ??= loadMode());
   const query = (await savedSearches())[name(key)];
   const input = $<HTMLInputElement>("query");
   if (!query || !isCurrent(key) || input.value) return;
   input.value = query;
-  await runSearch(key, query);
+  await runSearch(key, query, false, true);
 }
 
 async function searchAgain() {
   const key = current;
   if (!key || !$("outcome").textContent) return;
   const query = (await savedSearches())[name(key)];
-  if (query && isCurrent(key)) await runSearch(key, query);
+  if (query && isCurrent(key) && mode() === "text") await runSearch(key, query);
 }
 
-function showResults(key: VideoKey, found: SearchResponse) {
+function showResults(key: VideoKey, found: SearchResponse, query: string) {
   const { percent, muted_seconds } = found.coverage;
   const places = `${found.results.length} place${found.results.length === 1 ? "" : "s"}`;
   $("outcome").textContent = {
     found: `Yes: ${places}`,
-    possible: `Possibly: ${places}, weak matches only`,
-    not_found: `No match in the ${percent}% that has been transcribed`,
+    possible: found.ai ? `Possibly: ${places}, the AI is not sure` : `Possibly: ${places}, weak matches only`,
+    not_found: found.ai && !found.whole ? `The AI found nothing in the most likely parts`
+      : `No match in the ${percent}% that has been transcribed`,
   }[found.outcome];
   $("results").replaceChildren(...found.results.map((r) => card(key, r)));
   $("related-list").replaceChildren(...found.related.map((r) => card(key, r)));
   $("related").hidden = found.related.length === 0;
   const muted = muted_seconds >= 1
     ? ` ${muted_seconds < 60 ? "Less than 1" : Math.round(muted_seconds / 60)} min was muted by Twitch.` : "";
-  $("coverage").textContent = `Searched ${percent}% of the audio.${muted}`;
+  $("coverage").textContent = (found.ai && !found.whole ? `The AI read the most likely parts, chosen from ${percent}% of the audio.`
+    : `Searched ${percent}% of the audio.`) + muted;
+  $("notice").textContent = found.notice ?? "";
+  const leftOut = found.left_out ?? [];
+  $("left-out").hidden = leftOut.length === 0;
+  $("left-out").querySelector("summary")!.textContent = `Also said here (${leftOut.length})`;
+  $("left-out-list").replaceChildren(...leftOut.map((r) => card(key, r)));
+  $("whole").hidden = !found.ai || found.whole === true;
+  const tokens = Math.max(1, Math.round((found.words ?? 0) * 1.5 / 1000));
+  $("whole-note").textContent = "Slower, but reads everything. " + (ai && inUse(ai).private
+    ? "Uses the graphics card until it is done." : `Sends the whole transcript, about ${tokens},000 tokens.`);
+  $("whole-button").onclick = () => {
+    clearResults();
+    void runSearch(key, query, true);
+  };
 }
 
 function card(key: VideoKey, r: Result): HTMLElement {
   const early = r.start - r.seek_to;
   const box = element("div", "result");
   const jump = element("button", "jump");
-  const tag = { word: "", close_spelling: "close spelling", related: "" }[r.match];
+  const tag = { ai: r.confidence === "possible" ? "less sure" : "", word: "", close_spelling: "close spelling", related: "" }[r.match];
   jump.append(element("span", "", `${clock(r.start)} - ${clock(r.end)}`), element("span", "tag", tag));
   jump.title = "Jump there";
   jump.onclick = () => void goTo(key, r.seek_to);
   box.append(jump);
+  if (r.summary) box.append(element("p", "summary", r.summary));
   for (const q of r.quotes) {
     const quote = element("button", "quote");
     quote.append(element("time", "", clock(q.start)), q.text);
@@ -353,8 +457,10 @@ async function showStatus() {
 }
 
 function describe(status: Status | null): string {
-  if (!status) return "Graphics card: not used. The background program is closed.";
-  if (status.gpu_in_use) return `Graphics card: in use, about ${status.gpu_gb} GB. Press Stop to free it.`;
+  if (!status) return "Graphics card: not used, program is closed";
+  if (status.gpu_in_use) {
+    return `Graphics card: ${status.gpu_gb ? `${status.gpu_gb.toFixed(1)} GB ` : ""}in use, ${status.used_for === "ai" ? "AI search" : "transcribing"}`;
+  }
   if (status.active) return "Graphics card: not used yet, downloading";
   return "Graphics card: not used by VOD Search";
 }

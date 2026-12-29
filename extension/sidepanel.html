@@ -25,26 +25,56 @@
     <p id="search-empty" class="note">You can search as soon as the first part of a VOD is transcribed.</p>
     <form id="search" hidden>
       <input id="query" type="search" maxlength="200" placeholder="What was talked about?" aria-label="Subject" required>
-      <button class="primary">Search</button>
+      <button id="search-button" class="primary">Search</button>
     </form>
+    <div id="modes" role="radiogroup" aria-label="How to search" hidden>
+      <label><input type="radio" name="mode" value="ai"> By meaning (AI)</label>
+      <label><input type="radio" name="mode" value="text"> By words</label>
+    </div>
+    <p id="ai-note" class="note"></p>
+    <button id="ai-setup-link" hidden>Set up AI</button>
+    <div id="searching" hidden>
+      <span id="step" role="status"></span>
+      <button id="stop-search">Stop</button>
+    </div>
+    <p id="notice" class="note"></p>
     <p id="outcome" role="status"></p>
     <div id="results"></div>
+    <details id="left-out" hidden>
+      <summary></summary>
+      <p class="note">These words are said here, but the AI did not think it was about your subject.</p>
+      <div id="left-out-list"></div>
+    </details>
     <details id="related" hidden>
       <summary>Related moments</summary>
       <p class="note">Similar in meaning, but maybe not about this subject.</p>
       <div id="related-list"></div>
     </details>
     <p id="coverage" class="note"></p>
+    <div id="whole" hidden>
+      <button id="whole-button">Check the whole VOD with AI</button>
+      <p id="whole-note" class="note"></p>
+    </div>
   </main>
 
   <main id="transcript-view" role="tabpanel" aria-labelledby="tab-transcript" hidden>
     <p id="transcript-empty" class="note">The transcript appears here as soon as the first part is transcribed.</p>
+    <div id="find" hidden>
+      <input id="find-text" type="search" maxlength="100" placeholder="Find in transcript" aria-label="Find in transcript">
+      <span id="find-count" role="status"></span>
+      <button id="find-toggle" hidden></button>
+    </div>
     <div id="lines"></div>
     <p id="transcript-end" class="note"></p>
     <button id="follow" class="primary" hidden>Back to current line</button>
   </main>
 
   <main id="settings-view" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <h2>AI search</h2>
+    <select id="ai-choose" aria-label="Which AI"></select>
+    <p id="ai-privacy" class="note"></p>
+    <div id="ai-setup"></div>
+    <p id="ai-message" role="status"></p>
     <p id="settings-error" class="error" role="alert"></p>
     <div id="settings-list"></div>
     <button id="settings-reset">Restore recommended settings</button>

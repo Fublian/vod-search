@@ -9,3 +9,5 @@ numpy
 rapidfuzz
 pytest
 uvicorn
+anthropic
+keyring

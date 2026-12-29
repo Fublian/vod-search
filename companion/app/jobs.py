@@ -2,6 +2,7 @@
 import logging
 import threading
 import time
+from contextlib import contextmanager
 
 from . import config, db
 from .pipeline import Busy, index_video
@@ -21,9 +22,33 @@ def make_embedder():
     return Embedder()
 
 
+class Shared:
+    """The transcriber as the pipeline sees it. Between two parts it makes room for an AI search."""
+
+    def __init__(self, jobs, settings):
+        self.jobs, self.settings = jobs, settings
+        self.name = jobs._get_transcriber(settings).name
+
+    def transcribe(self, sound):
+        jobs = self.jobs
+        with jobs.changed:
+            while jobs.ai_searches and not (jobs.stop_active or jobs.closing):
+                jobs.changed.wait(timeout=1)
+            transcriber = jobs._get_transcriber(self.settings)
+            jobs.transcribing = True
+        try:
+            return transcriber.transcribe(sound)
+        finally:
+            with jobs.changed:
+                jobs.transcribing = False
+                jobs.changed.notify_all()
+
+
 class Jobs:
     def __init__(self):
         self.changed = threading.Condition()
+        self.transcribing = False  # a part is on the graphics card right now
+        self.ai_searches = 0       # that use or wait for the graphics card
         self.queue = []          # (site, id), the first one is next
         self.active = None
         self.fraction = 0.0      # of the current state
@@ -98,6 +123,23 @@ class Jobs:
             self.transcriber.settings = settings
             return self.transcriber
 
+    @contextmanager
+    def graphics_card_for_ai(self, step):
+        """Never two models at once: 8 GB is not enough. Transcribing pauses after its current part."""
+        with self.changed:
+            self.ai_searches += 1
+        try:
+            with self.changed:
+                while self.transcribing:
+                    step("Pausing the transcription")
+                    self.changed.wait(timeout=0.5)
+                self._free_gpu()
+            yield
+        finally:
+            with self.changed:
+                self.ai_searches -= 1
+                self.changed.notify_all()
+
     def _free_gpu(self):
         if self.transcriber:
             self.transcriber.close()
@@ -125,7 +167,7 @@ class Jobs:
         site, site_id = self.active
         settings = config.load()
         try:
-            index_video(conn, SITES[site], site_id, settings, lambda: self._get_transcriber(settings),
+            index_video(conn, SITES[site], site_id, settings, lambda: Shared(self, settings),
                         self.embedder, self._progress)
         except Cancelled:
             log.info("Stopped %s %s", site, site_id)

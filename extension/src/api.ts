@@ -20,12 +20,29 @@ export interface Quote { segment_id: number; start: number; text: string }
 
 export interface Result {
   start: number; end: number; seek_to: number; confidence: "strong" | "possible";
-  match: "word" | "close_spelling" | "related"; quotes: Quote[];
+  match: "word" | "close_spelling" | "related" | "ai"; summary: string | null; quotes: Quote[];
 }
 
 export interface SearchResponse {
   outcome: "found" | "possible" | "not_found"; coverage: Coverage; results: Result[]; related: Result[];
+  // Only for an AI search. ai is false when it failed and these are word matches instead.
+  ai?: boolean; notice?: string; whole?: boolean; left_out?: Result[]; words?: number;
 }
+
+export interface AISearch {
+  id: string; state: "working" | "done" | "failed" | "stopped" | "none"; step: string; result: SearchResponse | null;
+}
+
+export interface AIProvider {
+  id: string; label: string; key_page: string; has_key: boolean; model: string; url: string; ready: boolean; private: boolean;
+}
+
+export interface AI {
+  active: string; providers: AIProvider[];
+  local: { state: "missing" | "downloading" | "ready"; progress: number; error: string | null; model: string; size_gb: number };
+}
+
+export interface AIChange { key?: string; model?: string; url?: string; activate?: boolean }
 
 export type SettingValue = string | number | boolean;
 
@@ -38,7 +55,7 @@ export interface Line { start: number; end: number; text: string }
 
 export interface Transcript { lines: Line[]; muted: [number, number][]; last: number; transcribed_until: number }
 
-export interface Status { gpu_in_use: boolean; gpu_gb: number; active: VideoKey | null; queued: number }
+export interface Status { gpu_in_use: boolean; used_for: "ai" | "transcribing" | null; gpu_gb: number | null; active: VideoKey | null; queued: number }
 
 interface Connection { port: number; token: string }
 
@@ -107,9 +124,20 @@ export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));
 export const transcribe = (key: VideoKey) => call<Video>("POST", "/v1/videos", { site: key.site, id: key.id });
 export const cancelOrRemove = (key: VideoKey) => call<Video>("DELETE", path(key));
 export const search = (key: VideoKey, query: string) =>
-  call<SearchResponse>("POST", "/v1/search", { site: key.site, id: key.id, query, mode: "text" });
+  call<SearchResponse>("POST", "/v1/search", { site: key.site, id: key.id, query });
 export const getTranscript = (key: VideoKey, after: number) =>
   call<Transcript>("GET", `${path(key)}/transcript?after=${after}`);
+export const startAISearch = (key: VideoKey, query: string, whole: boolean, cachedOnly: boolean) =>
+  call<AISearch>("POST", "/v1/ai/search", { site: key.site, id: key.id, query, whole, cached_only: cachedOnly });
+export const getAISearch = (id: string) => call<AISearch>("GET", `/v1/ai/search/${id}`);
+export const stopAISearch = (id: string) => call<unknown>("DELETE", `/v1/ai/search/${id}`);
+export const getAI = () => call<AI>("GET", "/v1/ai");
+export const changeAI = (id: string, change: AIChange) => call<AI>("PUT", `/v1/ai/${id}`, change);
+export const forgetAI = (id: string) => call<AI>("DELETE", `/v1/ai/${id}`);
+export const installLocalAI = () => call<AI>("POST", "/v1/ai/local");
+export const removeLocalAI = () => call<AI>("DELETE", "/v1/ai/local");
+export const getModels = (id: string) => call<string[]>("GET", `/v1/ai/${id}/models`);
+export const testAI = (id: string) => call<unknown>("POST", `/v1/ai/${id}/test`);
 export const peekStatus = () => peek<Status>("/v1/status");
 export const peekVideo = (key: VideoKey) => peek<Video>(path(key));
 export const stopCompanion = () => call<unknown>("POST", "/v1/stop");

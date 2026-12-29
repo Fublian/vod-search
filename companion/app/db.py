@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS chunks (
   model TEXT NOT NULL, embedding BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_video ON chunks(video_id);
+CREATE TABLE IF NOT EXISTS ai_answers (      -- so the same question costs nothing the second time
+  video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  question TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (video_id, question)
+);
 CREATE VIRTUAL TABLE IF NOT EXISTS segments_fts USING fts5(
   text, content='segments', content_rowid='id', tokenize='porter unicode61 remove_diacritics 2');
 CREATE VIRTUAL TABLE IF NOT EXISTS segments_tri USING fts5(

@@ -33,6 +33,22 @@ def data(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def keys(monkeypatch):
+    """Stands in for Windows Credential Manager."""
+    import keyring
+    saved = {}
+
+    def delete(service, name):
+        if saved.pop((service, name), None) is None:
+            raise keyring.errors.PasswordDeleteError
+
+    monkeypatch.setattr(keyring, "get_password", lambda service, name: saved.get((service, name)))
+    monkeypatch.setattr(keyring, "set_password", lambda service, name, key: saved.update({(service, name): key}))
+    monkeypatch.setattr(keyring, "delete_password", delete)
+    return saved
+
+
 @pytest.fixture
 def conn(data):
     conn = db.connect(data / "library.db")

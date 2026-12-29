@@ -11,9 +11,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db
+from . import config, db, gpu
+from .ai import providers
+from .ai.base import AIError
+from .ai.find import EXPAND, Terms
+from .ai.install import Installer
+from .ai.searches import Searches, cached
 from .jobs import Jobs
 from .pipeline import remove
+from .search.keyword import terms
 from .search.text import search
 from .sites import SITES
 from .transcript import lines
@@ -22,7 +28,6 @@ VERSION = "0.1.0"
 PORT = 8765
 ORIGIN = "chrome-extension://gkkmkhblfgenmiginhkllfidiendpiih"
 IDLE_EXIT = 30 * 60
-GPU_GB = {4: 2.3, 8: 2.9, 16: 3.8}  # measured on an RTX 3060 Ti, by batch size
 log = logging.getLogger(__name__)
 
 
@@ -33,7 +38,18 @@ class VideoKey(BaseModel):
 
 class SearchRequest(VideoKey):
     query: str = Field(min_length=1, max_length=200)
-    mode: str = Field(default="text", pattern="^text$")
+
+
+class AISearchRequest(SearchRequest):
+    whole: bool = False
+    cached_only: bool = False
+
+
+class AISettings(BaseModel):
+    key: str | None = Field(default=None, max_length=500)
+    model: str | None = Field(default=None, max_length=200)
+    url: str | None = Field(default=None, max_length=300)
+    activate: bool = False
 
 
 class SettingChange(BaseModel):
@@ -70,14 +86,26 @@ def describe(conn, jobs, site, video_id) -> dict:
 
 
 def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
+    searches, installer = Searches(jobs), Installer()
+
+    def close():
+        searches.stop()
+        installer.stop()
+        jobs.close()
+
     @asynccontextmanager
     async def lifespan(app):
         jobs.start()
         yield
-        jobs.close()
+        close()
 
     app = FastAPI(title="VOD Search", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.last_used = time.monotonic()
+    app.state.busy = lambda: jobs.busy or searches.busy or installer.busy
+
+    @app.exception_handler(AIError)
+    async def ai_problem(request, error):
+        return JSONResponse({"detail": str(error)}, 400)
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
@@ -101,16 +129,17 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
 
     @app.get("/v1/status")
     def status():
-        active, transcriber = jobs.active, jobs.transcriber
-        return {"gpu_in_use": transcriber is not None,
-                "gpu_gb": GPU_GB[transcriber.settings.batch_size] if transcriber else 0,
+        active, transcriber, local_ai = jobs.active, jobs.transcriber, searches.local_pid
+        used_for = "ai" if local_ai else "transcribing" if transcriber else None
+        return {"gpu_in_use": used_for is not None, "used_for": used_for,
+                "gpu_gb": gpu.memory_gb([local_ai, getattr(transcriber, "pid", None)]),
                 "active": {"site": active[0], "id": active[1]} if active else None,
                 "queued": len(jobs.queue)}
 
     @app.post("/v1/stop")
     def stop_program():
         """Closes the companion. A video that was being transcribed continues the next time."""
-        jobs.close()
+        close()
         stop()
         return {"stopped": True}
 
@@ -172,6 +201,95 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         finally:
             conn.close()
 
+    @app.post("/v1/ai/search")
+    def ai_search(request: AISearchRequest):
+        """Starts a search. cached_only never starts one: it returns an earlier answer or nothing."""
+        site, video_id = checked(request.site, request.id)
+        conn = connection()
+        try:
+            video = db.find_video(conn, site, video_id)
+            if not video or not db.transcribed_until(conn, video["id"]):
+                raise HTTPException(409, "This video has not been transcribed yet")
+            if not terms(request.query):
+                raise HTTPException(400, "Type a subject to search for")
+            # An answer about everything is also good enough when only the likely parts were asked for.
+            earlier = cached(conn, video, request.query, True) or (
+                None if request.whole else cached(conn, video, request.query, False))
+        finally:
+            conn.close()
+        if earlier or request.cached_only:
+            return {"id": "", "state": "done" if earlier else "none", "step": "", "result": earlier}
+        return searches.start(site, video_id, request.query, request.whole).describe()
+
+    @app.get("/v1/ai/search/{search_id}")
+    def ai_search_status(search_id: str):
+        found = searches.get(search_id)
+        if not found:
+            raise HTTPException(404, "That search was replaced by a newer one")
+        return found.describe()
+
+    @app.delete("/v1/ai/search/{search_id}")
+    def stop_ai_search(search_id: str):
+        searches.stop(search_id)
+        return {"stopped": True}
+
+    def ai():
+        return {**providers.describe(), "local": installer.describe()}
+
+    @app.get("/v1/ai")
+    def ai_settings():
+        """Says whether a key is stored, never what it is."""
+        return ai()
+
+    @app.post("/v1/ai/local")
+    def install_local():
+        installer.start()
+        return ai()
+
+    @app.delete("/v1/ai/local")
+    def stop_or_remove_local():
+        """Stops a running download. If nothing is running, deletes the local AI."""
+        if installer.busy:
+            installer.stop()
+        else:
+            searches.stop()
+            with searches.running:  # until its files are no longer in use
+                installer.remove()
+        return ai()
+
+    @app.put("/v1/ai/{name}")
+    def change_ai(name: str, change: AISettings):
+        providers.configure(name, change.key, change.model, change.url, change.activate)
+        return ai()
+
+    @app.delete("/v1/ai/{name}")
+    def forget_ai(name: str):
+        providers.forget(name)
+        return ai()
+
+    @app.get("/v1/ai/{name}/models")
+    def models(name: str):
+        """Asks the provider, which also shows that the key works."""
+        if name == providers.LOCAL:
+            raise HTTPException(400, "The AI on this PC has one model")
+        provider = providers.make(name)
+        try:
+            return provider.models()
+        finally:
+            provider.close()
+
+    @app.post("/v1/ai/{name}/test")
+    def test_ai(name: str):
+        """One tiny question, to see that the chosen model really answers in the right form."""
+        if name == providers.LOCAL:
+            raise HTTPException(400, "Just try a search")
+        provider = providers.make(name)
+        try:
+            provider.complete(EXPAND, "Subject: cooking", Terms)
+        finally:
+            provider.close()
+        return {"works": True}
+
     @app.get("/v1/settings")
     def settings():
         return config.describe()
@@ -208,7 +326,7 @@ def main():
     def exit_when_idle():
         while True:
             time.sleep(30)
-            if jobs.busy:
+            if app.state.busy():
                 app.state.last_used = time.monotonic()
             elif time.monotonic() - app.state.last_used > IDLE_EXIT:
                 log.info("Idle, stopping")

@@ -156,7 +156,7 @@ def test_graphics_card_is_free_when_done(client, fake):
         if status["active"] is None:
             break
         time.sleep(0.02)
-    assert status == {"gpu_in_use": False, "gpu_gb": 0, "active": None, "queued": 0}
+    assert status == {"gpu_in_use": False, "used_for": None, "gpu_gb": 0, "active": None, "queued": 0}
     assert fake.closed
 
 

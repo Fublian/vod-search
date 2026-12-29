@@ -1,0 +1,19 @@
+{
+  "2971262772": {
+    "present": {
+      "titanic": [17998],
+      "kung pao chicken": [15357, 17186],
+      "Metallica": [7949],
+      "conspiracy theories": [17998],
+      "an embarrassing mistake at Christmas": [16],
+      "waking up too early": [16842],
+      "the price of deli meat": [1225],
+      "which bands only have one good song": [660],
+      "a politician who plays video games": [4287],
+      "buying a TV or a mattress": [6557],
+      "what he cooked": [15357]
+    },
+    "absent": ["quantum physics", "knitting patterns", "volcano eruptions", "filing tax returns",
+               "submarines in world war two", "football transfers", "learning to play the violin", "wedding planning"]
+  }
+}

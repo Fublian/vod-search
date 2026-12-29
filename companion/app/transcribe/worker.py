@@ -34,16 +34,19 @@ class WorkerTranscriber(Transcriber):
     def __init__(self, settings):
         self.settings = settings
         self.closed = False
+        self.pid = None  # of the process that uses the graphics card, known once it runs
         self.process = subprocess.Popen(
             [sys.executable, "-m", "app.transcribe.worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
 
     def transcribe(self, audio):
         try:
+            if self.pid is None:
+                self.pid = _receive(self.process.stdout)["pid"]
             _send(self.process.stdin, {"settings": dataclasses.asdict(self.settings), "samples": len(audio)},
                   audio.tobytes())
             reply = _receive(self.process.stdout)
-        except (OSError, ValueError, struct.error):
+        except (OSError, ValueError, TypeError, struct.error):
             reply = None
         if self.closed:
             raise Cancelled
@@ -65,6 +68,7 @@ def main():
     replies = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)
     requests = sys.stdin.buffer
+    _send(replies, {"pid": os.getpid()})  # the venv's python.exe is only a starter with another number
     transcriber = None
     while (request := _receive(requests)) is not None:
         audio = np.frombuffer(requests.read(request["samples"] * 4), np.float32)

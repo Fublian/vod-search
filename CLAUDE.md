@@ -3,7 +3,9 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current phase: 1.** Command line, API, launcher and side panel work. Waiting for the user to try the panel before Phase 2.
+**Current phase: 2.** AI search, AI settings and the transcript search are built. Waiting for the user to try them.
+Left in Phase 2: chat hints, Parakeet benchmark, test set with 2 more VODs (needs subjects the user knows).
+Phase 1 is done.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
 
@@ -22,6 +24,7 @@ cd extension; npm run build       compile src/ to js/; then reload the extension
 .\vod search <link> "<subject>"
 .\vod list | remove <link> | settings [name value | reset]
 cd companion; ..\.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe eval\run.py <llama-server.exe> <model.gguf> [--whole] [--pick=word,word]   measure AI search
 ```
 Library, settings and models are in `%LOCALAPPDATA%\vod-search`, not in the repository.
 Settings are defined once in `companion/app/config.py`; their defaults are the recommended values. The side panel must show the same settings through the API.
@@ -48,6 +51,14 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - Do not give Whisper `hotwords`, although the design suggests it. With the channel name as a hint, one VOD silently lost 80% of its speech.
 - Decode in windows of about 10 minutes, never the whole file. Commit each window so work can resume.
 
+**AI**
+- The local AI (`ai/local.py`) is llama.cpp with Qwen3.5 4B, started for one search and killed right after, so graphics memory is free again. It runs in a Windows job object and cannot outlive the companion.
+- Whisper and the local AI are never loaded together. A search pauses transcribing after its current part (`Jobs.graphics_card_for_ai`).
+- The AI returns line numbers only. Summaries are its own words; the panel shows them next to real quotes.
+- Claude uses the `anthropic` SDK. All others use `openai_compatible.py`; not every one supports `json_schema`, so it falls back and every answer is validated.
+- Never start an AI search without a click: it costs money or graphics memory. Reopening the panel only shows stored answers (`cached_only`). Raise `VERSION` in `ai/searches.py` after changing prompts or selection.
+- Graphics memory shown in the panel is measured live by Windows (`gpu.py`).
+
 **Search results**
 - Timestamps and quotes come from the database only. Reject segment IDs the model was not given.
 - Always state coverage: "No match in the 92% that has been transcribed", never "not discussed".
@@ -61,3 +72,12 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - Audio download of a 5-hour VOD: 22 s and 70 s.
 - faster-whisper turbo, float16, 10-minute clip of that VOD: batch 4 / 8 / 16 = 118x / 127x / 132x, using 2.3 / 2.9 / 3.8 GB. A clip with denser speech ran at 81x with batch 8.
 - About 10% of segments were over 10 s (longest 22 s) because they contain pauses. `word_timestamps=True` does not shorten them, but gives each word's time for about 5% less speed.
+
+## Phase 2 results (2026-12-29)
+Test set `eval/queries.json`: 12 known places and 8 absent subjects in one 5-hour VOD.
+| Local model | Found | Wrong "yes" on absent | Per search | Graphics memory |
+|---|---|---|---|---|
+| Qwen3.5 4B Q4 (chosen) | 11 of 12 | 0 of 8 | 4 to 9 s | 4.1 GB while searching, on top of what Windows uses |
+| Qwen3.5 9B Q4 | 8 of 12 | 0 of 8 | 9 to 27 s | 6.9 of 8 GB in total |
+
+Checking the whole 5-hour VOD with the 4B takes 28 s and found the one subject the normal search missed ("conspiracy theories").
