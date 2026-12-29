@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>VOD Search - Phase 0</title>
+<style>
+  body { font: 14px system-ui; margin: 12px; }
+  h2 { font-size: 14px; margin: 18px 0 6px; }
+  button, input { font: inherit; padding: 4px 8px; margin: 2px 0; }
+  input { width: 90px; }
+  pre { background: #eee; color: #111; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
+</style>
+<h2>Test 1: start the companion</h2>
+<button id="start">Start companion</button>
+<pre id="startOut">-</pre>
+<h2>Test 2: call the companion</h2>
+<button id="health">Call /health</button>
+<pre id="healthOut">-</pre>
+<h2>Tests 3 and 4: player</h2>
+<div id="page">-</div>
+<div>Player time: <b id="now">-</b></div>
+<input id="time" value="1:25:20" aria-label="Time">
+<button id="seek">Seek</button>
+<button id="early">Seek 10 s before</button>
+<button id="mark">Mark</button>
+<pre id="playerOut">-</pre>
+<script src="sidepanel.js"></script>

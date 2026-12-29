@@ -26,6 +26,7 @@ Work on one phase at a time. Do not start the next one until the user has report
 
 **Transcription**
 - Batched faster-whisper needs `without_timestamps=False`, or jumps are imprecise. Keep voice detection on.
+- Twitch audio files can have a clock that does not start at 0, so ffprobe's duration is too long (62 s in one test). Measure first to last packet; `ffmpeg -ss` before `-i` already lands correctly.
 - Decode in windows of about 10 minutes, never the whole file. Commit each window so work can resume.
 
 **Search results**
