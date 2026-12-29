@@ -16,9 +16,17 @@ export function link({ id }: VideoKey, seconds = 0): string {
 function setTime(seconds: number): boolean {
   const video = document.querySelector("video");
   if (!video || !video.duration) return false;
-  video.currentTime = seconds;
-  void video.play().catch(() => {});
+  video.currentTime = seconds; // a paused video stays paused
   return true;
+}
+
+function readTime(): number | null {
+  return document.querySelector("video")?.currentTime ?? null;
+}
+
+export async function getTime(tabId: number): Promise<number | null> {
+  const [done] = await chrome.scripting.executeScript({ target: { tabId }, func: readTime });
+  return done?.result ?? null;
 }
 
 export async function seek(tabId: number, key: VideoKey, seconds: number): Promise<void> {

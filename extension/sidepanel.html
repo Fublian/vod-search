@@ -9,26 +9,24 @@
 <body>
   <header>
     <div id="title">VOD Search</div>
-    <button id="settings-button" class="quiet" aria-expanded="false" aria-controls="settings">Settings</button>
+    <p id="info"></p>
+    <progress id="progress" max="100" aria-label="Transcription progress" hidden></progress>
+    <button id="action" hidden></button>
+    <p id="error" class="error" role="alert"></p>
   </header>
 
-  <section id="settings" hidden>
-    <div id="settings-list"></div>
-    <p id="settings-error" class="error" role="alert"></p>
-    <button id="settings-reset" class="quiet">Restore recommended settings</button>
-  </section>
+  <div id="tabs" role="tablist">
+    <button role="tab" id="tab-search" aria-controls="search-view">Search</button>
+    <button role="tab" id="tab-transcript" aria-controls="transcript-view">Transcript</button>
+    <button role="tab" id="tab-settings" aria-controls="settings-view">Settings</button>
+  </div>
 
-  <main>
-    <p id="info"></p>
-    <p id="error" class="error" role="alert"></p>
-    <progress id="progress" max="100" aria-label="Transcription progress" hidden></progress>
-    <button id="action" class="primary" hidden></button>
-
+  <main id="search-view" role="tabpanel" aria-labelledby="tab-search">
+    <p id="search-empty" class="note">You can search as soon as the first part of a VOD is transcribed.</p>
     <form id="search" hidden>
       <input id="query" type="search" maxlength="200" placeholder="What was talked about?" aria-label="Subject" required>
       <button class="primary">Search</button>
     </form>
-
     <p id="outcome" role="status"></p>
     <div id="results"></div>
     <details id="related" hidden>
@@ -37,7 +35,32 @@
       <div id="related-list"></div>
     </details>
     <p id="coverage" class="note"></p>
-    <button id="remove" class="quiet" hidden>Delete this transcript</button>
   </main>
+
+  <main id="transcript-view" role="tabpanel" aria-labelledby="tab-transcript" hidden>
+    <p id="transcript-empty" class="note">The transcript appears here as soon as the first part is transcribed.</p>
+    <div id="lines"></div>
+    <p id="transcript-end" class="note"></p>
+    <button id="follow" class="primary" hidden>Back to current line</button>
+  </main>
+
+  <main id="settings-view" role="tabpanel" aria-labelledby="tab-settings" hidden>
+    <p id="settings-error" class="error" role="alert"></p>
+    <div id="settings-list"></div>
+    <button id="settings-reset">Restore recommended settings</button>
+    <h2>Notifications</h2>
+    <p class="note">You get one when a VOD is ready. If the test shows nothing, turn on Google Chrome in Windows Settings, System, Notifications.</p>
+    <button id="test-notification">Send a test notification</button>
+    <h2>Background program</h2>
+    <p class="note">It does the transcribing and searching. It closes by itself after 30 minutes without use, and starts again when you need it.</p>
+    <button id="stop-program">Close it now</button>
+    <h2>This VOD</h2>
+    <button id="remove" disabled>Delete transcript</button>
+  </main>
+
+  <footer id="gpu" role="status">
+    <span id="gpu-dot" aria-hidden="true"></span>
+    <span id="gpu-text"></span>
+  </footer>
 </body>
 </html>

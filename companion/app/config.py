@@ -15,20 +15,23 @@ def data_dir() -> Path:
     return path
 
 
-def setting(default, label, help, choices=None, low=None, high=None):
-    return field(default=default, metadata={"label": label, "help": help, "choices": choices, "low": low, "high": high})
+def setting(default, group, label, help, choices=None, low=None, high=None):
+    return field(default=default, metadata={"group": group, "label": label, "help": help, "choices": choices, "low": low, "high": high})
+
+
+TRANSCRIBING, RESULTS = "Transcribing", "Search results"
 
 
 @dataclass(frozen=True)
 class Settings:
-    batch_size: int = setting(8, "Batch size", "Higher is a little faster but uses more video memory", choices=(4, 8, 16))
-    word_timestamps: bool = setting(True, "Exact-word jumps", "Jump to the exact word instead of the start of the sentence")
-    language: str = setting("en", "Language", "Language spoken in the videos, or auto", choices=("en", "auto"))
-    keep_audio: bool = setting(False, "Keep audio", "Keep the downloaded audio after transcribing")
-    start_early_seconds: int = setting(10, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
-    group_gap_seconds: int = setting(90, "Group matches (seconds)", "Matches closer together than this count as one discussion",
+    batch_size: int = setting(8, TRANSCRIBING, "Batch size", "Higher is a little faster but uses more graphics memory", choices=(4, 8, 16))
+    word_timestamps: bool = setting(True, TRANSCRIBING, "Exact-word jumps", "Jump to the exact word instead of the start of the sentence")
+    language: str = setting("en", TRANSCRIBING, "Language", "Language spoken in the videos, or auto", choices=("en", "auto"))
+    keep_audio: bool = setting(False, TRANSCRIBING, "Keep audio", "Keep the downloaded audio after transcribing")
+    start_early_seconds: int = setting(10, RESULTS, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
+    group_gap_seconds: int = setting(90, RESULTS, "Group matches (seconds)", "Matches closer together than this count as one discussion",
                                      low=10, high=600)
-    close_spelling: int = setting(80, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
+    close_spelling: int = setting(80, RESULTS, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
 
 
 FIELDS = {f.name: f for f in dataclasses.fields(Settings)}

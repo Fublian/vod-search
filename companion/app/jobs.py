@@ -1,20 +1,19 @@
-"""One worker that transcribes queued videos, one at a time. The models stay loaded between jobs."""
-import gc
+"""One worker that transcribes queued videos, one at a time."""
 import logging
 import threading
 import time
 
 from . import config, db
-from .pipeline import Busy, Cancelled, index_video
+from .pipeline import Busy, index_video
 from .sites import SITES
+from .transcribe.base import Cancelled
 
 log = logging.getLogger(__name__)
-UNLOAD_AFTER = 5 * 60  # give the video memory back to games
 
 
 def make_transcriber(settings):
-    from .transcribe.faster_whisper import FasterWhisper
-    return FasterWhisper(settings)
+    from .transcribe.worker import WorkerTranscriber
+    return WorkerTranscriber(settings)
 
 
 def make_embedder():
@@ -30,8 +29,7 @@ class Jobs:
         self.fraction = 0.0      # of the current state
         self.stop_active = False
         self.closing = False
-        self.transcriber = None
-        self.transcriber_used = 0.0
+        self.transcriber = None  # exists only while the graphics card is in use
         self._embedder = None
         self._embedder_lock = threading.Lock()
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -48,6 +46,7 @@ class Jobs:
     def close(self):
         with self.changed:
             self.closing = True
+            self._free_gpu()
             self.changed.notify_all()
 
     @staticmethod
@@ -80,6 +79,7 @@ class Jobs:
                 return True
             if key == self.active:
                 self.stop_active = True
+                self._free_gpu()
                 return True
         return False
 
@@ -90,10 +90,19 @@ class Jobs:
             return self._embedder
 
     def _get_transcriber(self, settings):
-        if self.transcriber is None:
-            self.transcriber = make_transcriber(settings)
-        self.transcriber.settings = settings
-        return self.transcriber
+        with self.changed:
+            if self.stop_active or self.closing:
+                raise Cancelled
+            if self.transcriber is None:
+                self.transcriber = make_transcriber(settings)
+            self.transcriber.settings = settings
+            return self.transcriber
+
+    def _free_gpu(self):
+        if self.transcriber:
+            self.transcriber.close()
+            self.transcriber = None
+            log.info("The graphics card is free")
 
     def _progress(self, state, fraction):
         self.fraction = fraction
@@ -108,13 +117,8 @@ class Jobs:
                     self.changed.wait(timeout=5)
                 if self.queue and not self.closing:
                     self.active, self.fraction, self.stop_active = self.queue.pop(0), 0.0, False
-            if self.active is None:
-                if self.transcriber and time.monotonic() - self.transcriber_used > UNLOAD_AFTER:
-                    self.transcriber = None
-                    gc.collect()
-                    log.info("Unloaded the speech model")
-                continue
-            self._index(conn)
+            if self.active is not None:
+                self._index(conn)
         conn.close()
 
     def _index(self, conn):
@@ -134,6 +138,7 @@ class Jobs:
             time.sleep(5)
         except Exception:
             log.exception("Failed %s %s", site, site_id)
-        self.transcriber_used = time.monotonic()
         with self.changed:
             self.active = None
+            if not self.queue:
+                self._free_gpu()

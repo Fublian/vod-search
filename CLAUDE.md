@@ -42,6 +42,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - The launcher replies to one message and exits. Only protocol bytes may go to stdout.
 
 **Transcription**
+- Whisper runs in its own process (`transcribe/worker.py`) that ends when the queue is empty. Unloading inside the companion left 140 MB of graphics memory in use. The user games on this PC: the panel must always show whether the graphics card is in use.
 - Batched faster-whisper needs `without_timestamps=False`, or jumps are imprecise. Keep voice detection on.
 - Twitch audio files can have a clock that does not start at 0, so ffprobe's duration is too long (62 s in one test), and its `-read_intervals` sometimes returns nothing. Use `audio.seconds()`; `ffmpeg -ss` before `-i` already lands correctly.
 - Do not give Whisper `hotwords`, although the design suggests it. With the channel name as a hint, one VOD silently lost 80% of its speech.

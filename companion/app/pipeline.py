@@ -6,12 +6,9 @@ from . import audio, db
 from .config import data_dir
 from .search.chunk import make_chunks
 from .sites.base import SiteError
+from .transcribe.base import Cancelled
 
 WINDOW = 600
-
-
-class Cancelled(Exception):
-    """Raised by a progress function to stop. What is finished stays, so the video can be continued."""
 
 
 class Busy(RuntimeError):
@@ -36,7 +33,7 @@ def remove(conn, video):
 
 
 def index_video(conn, site, site_id, settings, make_transcriber, make_embedder, progress=lambda *a: None):
-    """progress(state, fraction). The two make_ functions load the models only when they are needed."""
+    """progress(state, fraction) may raise Cancelled to stop. The two make_ functions load the models only when they are needed."""
     with only_one():
         video_id = db.add_video(conn, site.name, site_id)
         if db.find_video(conn, site.name, site_id)["state"] == "ready":

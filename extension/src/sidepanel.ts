@@ -1,88 +1,101 @@
 import * as api from "./api.js";
-import type { Result, SearchResponse, Setting, SettingValue, Video, VideoKey } from "./api.js";
-import { parseUrl, seek } from "./twitch.js";
-
-function $<T extends HTMLElement = HTMLElement>(id: string): T {
-  return document.getElementById(id) as T;
-}
-
-/** What people say ends up here, so text is only ever set as text, never as HTML. */
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = "", text = "") {
-  const e = document.createElement(tag);
-  e.className = className;
-  e.textContent = text;
-  return e;
-}
-
-function clock(seconds: number): string {
-  const s = Math.floor(seconds);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
-}
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+import type { Result, SearchResponse, Status, Video, VideoKey } from "./api.js";
+import { $, clock, element, message } from "./dom.js";
+import { updateSettings } from "./settings.js";
+import * as transcript from "./transcript.js";
+import { getTime, parseUrl, seek } from "./twitch.js";
 
 let tabId: number | undefined;
-let current: VideoKey | null = null;
+let current: VideoKey | null | undefined; // undefined until the first look at the tab
 let video: Video | null = null;
 let poll: ReturnType<typeof setTimeout> | undefined;
 let searches = 0; // so a slow old search cannot replace a newer one
+let programStopped = false; // by the user, so do not start it again behind their back
 
 const isCurrent = (key: VideoKey) => current?.site === key.site && current.id === key.id;
 const tellBackground = (body: object) => chrome.runtime.sendMessage(body).catch(() => {});
+const hasText = (v: Video | null) => (v?.coverage?.transcribed_seconds ?? 0) > 0;
 
-// ---------- the video in the active tab ----------
+// ---------- tabs ----------
 
-async function followTab() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const key = parseUrl(tab?.url);
-  tabId = tab?.id;
-  if (key ? isCurrent(key) : current === null && video === null && $("info").textContent) return;
+const TABS = ["search", "transcript", "settings"] as const;
+type Tab = (typeof TABS)[number];
+let tab: Tab = "search";
+
+function openTab(name: Tab) {
+  tab = name;
+  for (const t of TABS) {
+    $(`${t}-view`).hidden = t !== name;
+    $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
+    $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
+  }
+  if (name === "settings" && !programStopped) void updateSettings();
+  if (name === "transcript") {
+    transcript.scrollToCurrent();
+    void loadTranscript();
+  }
+}
+
+for (const t of TABS) $(`tab-${t}`).onclick = () => openTab(t);
+$("tabs").onkeydown = (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  openTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]!);
+  $(`tab-${tab}`).focus();
+};
+
+// ---------- the video in the active browser tab ----------
+
+async function followBrowser() {
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const key = parseUrl(active?.url);
+  tabId = active?.id;
+  if (current !== undefined && (key ? isCurrent(key) : current === null)) return;
   current = key;
   video = null;
-  clearResults();
-  $<HTMLInputElement>("query").value = "";
   clearTimeout(poll);
-  if (key) {
-    $("title").textContent = "VOD Search";
-    $("info").textContent = "Starting...";
-    showControls(null);
-    await refresh();
-  } else {
-    $("title").textContent = "VOD Search";
-    $("info").textContent = "Open a Twitch VOD to search in it.";
-    $("error").textContent = "";
-    showControls(null);
-  }
+  clearResults();
+  transcript.clear();
+  $<HTMLInputElement>("query").value = "";
+  $("title").textContent = "VOD Search";
+  $("error").textContent = "";
+  $("info").textContent = key ? "Starting..." : "Open a Twitch VOD to search in it.";
+  showControls(null);
+  if (key) await refresh();
 }
 
 async function refresh() {
   const key = current;
-  if (!key) return;
+  if (!key || programStopped) return;
   clearTimeout(poll);
   try {
     const next = await api.getVideo(key);
     if (isCurrent(key)) show(next);
   } catch (e) {
-    if (isCurrent(key)) showProblem(e);
+    if (isCurrent(key)) showProblem(message(e), "Try again");
   }
 }
 
-function showProblem(e: unknown) {
+function showProblem(text: string, button: string) {
   $("info").textContent = "";
-  $("error").textContent = message(e);
+  $("error").textContent = text;
   showControls(null);
   const action = $<HTMLButtonElement>("action");
-  action.textContent = "Try again";
+  action.textContent = button;
+  action.className = "primary";
   action.hidden = false;
-  action.onclick = () => void run(action, refresh);
+  action.onclick = () => void run(action, async () => {
+    programStopped = false;
+    $("error").textContent = "";
+    await refresh();
+  });
 }
 
 function show(next: Video) {
-  const before = video?.state;
+  const before = video;
   video = next;
   const working = api.isWorking(next.state);
-  if (before && api.isWorking(before) && !working) void tellBackground({ type: "check" });
+  if (before && api.isWorking(before.state) && !working) void tellBackground({ type: "check" });
 
   $("title").textContent = next.title ?? "VOD Search";
   const c = next.coverage;
@@ -92,37 +105,46 @@ function show(next: Video) {
     not_indexed: "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
     queued: "Waiting for another video to finish",
     downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%`,
-    transcribing: percent ? `Transcribing, ${percent}%. You can already search that part.` : "Transcribing, 0%",
+    transcribing: `Transcribing, ${percent}%`,
     ready: "Transcribed",
     failed: "Transcription failed",
     cancelled: percent ? `Stopped at ${percent}%` : "Stopped",
   };
-  $("info").textContent = [about, next.stopping ? "Stopping after the current part..." : states[next.state]].filter(Boolean).join(" - ");
+  $("info").textContent = [about, states[next.state]].filter(Boolean).join(" - ");
   $("error").textContent = next.state === "failed" ? next.error ?? "" : "";
   showControls(next);
   clearTimeout(poll);
   if (working) poll = setTimeout(() => void refresh(), 1000);
+
+  const grew = (c?.transcribed_seconds ?? 0) > (before?.coverage?.transcribed_seconds ?? 0);
+  if (grew) void loadTranscript();
+  if (hasText(next) && !hasText(before)) void restoreSearch(next);
+  else if (grew && next.state === "ready") void searchAgain(); // now with everything
 }
 
 function showControls(v: Video | null) {
   const working = v !== null && api.isWorking(v.state);
-  const searchable = (v?.coverage?.transcribed_seconds ?? 0) > 0;
-  $("search").hidden = !searchable;
-  $("remove").hidden = v === null || v.state === "not_indexed" || working;
+  $("search").hidden = !hasText(v);
+  $("search-empty").hidden = hasText(v);
+  $("transcript-empty").hidden = hasText(v);
+  $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
+  const c = v?.coverage;
+  $("transcript-end").textContent = !hasText(v) ? "" : v?.state === "ready" ? "End of the transcript"
+    : `The rest has not been transcribed yet (${c?.percent ?? 0}% done).`;
 
   const progress = $<HTMLProgressElement>("progress");
   progress.hidden = !working;
   if (v?.state === "downloading") progress.value = (v.progress ?? 0) * 100;
-  else if (v?.state === "transcribing") progress.value = v.coverage?.percent ?? 0;
+  else if (v?.state === "transcribing") progress.value = c?.percent ?? 0;
   else progress.removeAttribute("value");
 
   const action = $<HTMLButtonElement>("action");
-  action.hidden = v === null || v.state === "ready" || v.stopping === true;
-  action.className = working ? "" : "primary";
+  action.hidden = v === null || v.state === "ready";
   if (!v) return;
-  action.textContent = working ? "Cancel"
+  action.className = working ? "" : "primary";
+  action.textContent = working ? "Stop"
     : v.state === "not_indexed" ? "Transcribe" : v.state === "cancelled" ? "Continue" : "Try again";
-  action.onclick = () => void run(action, working ? cancel : transcribe);
+  action.onclick = () => void run(action, working ? stop : transcribe);
 }
 
 /** Runs what a button does, with the button switched off until it is done. */
@@ -134,6 +156,7 @@ async function run(button: HTMLButtonElement, work: () => Promise<void>) {
     $("error").textContent = message(e);
   } finally {
     button.disabled = false;
+    void showStatus();
   }
 }
 
@@ -145,10 +168,10 @@ async function transcribe() {
   if (isCurrent(key)) show(next);
 }
 
-async function cancel() {
+async function stop() {
   const key = current;
   if (!key) return;
-  const now = await api.getVideo(key); // if it finished a moment ago, "cancel" would delete it
+  const now = await api.getVideo(key); // if it finished a moment ago, this request would delete it
   const next = api.isWorking(now.state) ? await api.cancelOrRemove(key) : now;
   if (isCurrent(key)) show(next);
   void tellBackground({ type: "check" });
@@ -160,11 +183,11 @@ $("remove").onclick = () => {
     const key = current;
     if (!key) return;
     const next = await api.cancelOrRemove(key);
-    if (isCurrent(key)) {
-      clearResults();
-      show(next);
-    }
-  });
+    if (!isCurrent(key)) return;
+    clearResults();
+    transcript.clear();
+    show(next);
+  }).then(() => showControls(video));
 };
 
 // ---------- search ----------
@@ -178,15 +201,19 @@ function clearResults() {
   $("related").hidden = true;
 }
 
-$("search").onsubmit = async (event) => {
+$("search").onsubmit = (event) => {
   event.preventDefault();
-  const key = current;
   const query = $<HTMLInputElement>("query").value.trim();
-  if (!key || !query) return;
+  if (!current || !query) return;
   clearResults();
-  const mine = searches;
-  $("error").textContent = "";
   $("outcome").textContent = "Searching...";
+  void saveSearch(current, query);
+  void runSearch(current, query);
+};
+
+async function runSearch(key: VideoKey, query: string) {
+  const mine = ++searches;
+  $("error").textContent = "";
   try {
     const found = await api.search(key, query);
     if (mine === searches) showResults(key, found);
@@ -195,7 +222,33 @@ $("search").onsubmit = async (event) => {
     $("outcome").textContent = "";
     $("error").textContent = message(e);
   }
-};
+}
+
+// The last search of each video is remembered, and done again when the panel opens.
+type Saved = Record<string, string>;
+const name = (key: VideoKey) => `${key.site}/${key.id}`;
+const savedSearches = async () => ((await chrome.storage.local.get("searches")).searches as Saved | undefined) ?? {};
+
+async function saveSearch(key: VideoKey, query: string) {
+  const { [name(key)]: _, ...others } = await savedSearches();
+  const newest = Object.entries(others).slice(-29);
+  await chrome.storage.local.set({ searches: { ...Object.fromEntries(newest), [name(key)]: query } });
+}
+
+async function restoreSearch(key: VideoKey) {
+  const query = (await savedSearches())[name(key)];
+  const input = $<HTMLInputElement>("query");
+  if (!query || !isCurrent(key) || input.value) return;
+  input.value = query;
+  await runSearch(key, query);
+}
+
+async function searchAgain() {
+  const key = current;
+  if (!key || !$("outcome").textContent) return;
+  const query = (await savedSearches())[name(key)];
+  if (query && isCurrent(key)) await runSearch(key, query);
+}
 
 function showResults(key: VideoKey, found: SearchResponse) {
   const { percent, muted_seconds } = found.coverage;
@@ -242,60 +295,93 @@ async function goTo(key: VideoKey, seconds: number) {
   }
 }
 
-// ---------- settings ----------
+// ---------- transcript ----------
 
-$("settings-button").onclick = async () => {
-  const open = $("settings").hidden;
-  $("settings").hidden = !open;
-  $("settings-button").setAttribute("aria-expanded", String(open));
-  if (open) await updateSettings(api.getSettings);
-};
-$("settings-reset").onclick = () => void updateSettings(api.resetSettings);
+transcript.onLineClick((seconds) => {
+  if (!current) return;
+  transcript.setTime(seconds);
+  void goTo(current, seconds);
+});
 
-async function updateSettings(request: () => Promise<Setting[]>) {
+let loading = false;
+
+async function loadTranscript() {
+  const key = current;
+  if (!key || tab !== "transcript" || !hasText(video) || loading || programStopped) return;
+  if (video?.state === "ready" && transcriptDone === name(key) && !transcript.isEmpty()) return;
+  loading = true;
   try {
-    showSettings(await request());
-    $("settings-error").textContent = "";
+    const complete = video?.state === "ready";
+    const part = await api.getTranscript(key, transcript.last);
+    if (!isCurrent(key)) return;
+    transcript.add(part);
+    transcriptDone = complete ? name(key) : "";
   } catch (e) {
-    $("settings-error").textContent = message(e);
+    if (isCurrent(key)) $("error").textContent = message(e);
+  } finally {
+    loading = false;
   }
+  if (!isCurrent(key)) void loadTranscript();
+}
+let transcriptDone = "";
+
+async function followPlayer() {
+  if (tab === "transcript" && document.visibilityState === "visible" && current && tabId !== undefined
+      && !transcript.isEmpty()) {
+    const key = current;
+    const seconds = await getTime(tabId).catch(() => null); // the page may be loading
+    if (seconds !== null && isCurrent(key)) transcript.setTime(seconds);
+  }
+  setTimeout(() => void followPlayer(), 300);
 }
 
-function showSettings(settings: Setting[]) {
-  $("settings-list").replaceChildren(...settings.map((s) => {
-    const row = element("label", "setting");
-    const change = (value: SettingValue) => void updateSettings(() => api.changeSetting(s.name, value));
-    let input: HTMLInputElement | HTMLSelectElement;
-    if (s.choices) {
-      const select = element("select");
-      select.append(...s.choices.map((c) => new Option(String(c), String(c), false, c === s.value)));
-      select.onchange = () => change(select.value);
-      input = select;
-    } else {
-      const field = element("input");
-      if (typeof s.value === "boolean") {
-        field.type = "checkbox";
-        field.checked = s.value;
-        field.onchange = () => change(field.checked);
-      } else {
-        field.type = "number";
-        field.min = String(s.low);
-        field.max = String(s.high);
-        field.value = String(s.value);
-        field.onchange = () => change(field.value);
-      }
-      input = field;
-    }
-    const recommended = typeof s.default === "boolean" ? (s.default ? "on" : "off") : s.default;
-    row.append(element("span", "", s.label), input, element("small", "", `${s.help}. Recommended: ${recommended}.`));
-    return row;
-  }));
+// ---------- the graphics card ----------
+
+let watching = "";
+
+async function showStatus() {
+  const status = await api.peekStatus();
+  const busy = status?.gpu_in_use === true;
+  $("gpu").className = busy ? "busy" : "";
+  $("gpu-text").textContent = describe(status);
+  $<HTMLButtonElement>("stop-program").disabled = status === null;
+  $("stop-program").textContent = status === null ? "It is closed" : "Close it now";
+  // Keep the icon up to date, also for a video that continued by itself.
+  const active = status?.active ? name(status.active) : "";
+  if (active && active !== watching) void tellBackground({ type: "watch", key: status!.active });
+  watching = active;
 }
+
+function describe(status: Status | null): string {
+  if (!status) return "Graphics card: not used. The background program is closed.";
+  if (status.gpu_in_use) return `Graphics card: in use, about ${status.gpu_gb} GB. Press Stop to free it.`;
+  if (status.active) return "Graphics card: not used yet, downloading";
+  return "Graphics card: not used by VOD Search";
+}
+
+async function followStatus() {
+  if (document.visibilityState === "visible") await showStatus();
+  setTimeout(() => void followStatus(), 1500);
+}
+
+$("stop-program").onclick = () => void run($<HTMLButtonElement>("stop-program"), async () => {
+  clearTimeout(poll);
+  programStopped = true;
+  await api.stopCompanion();
+  showProblem("The background program is closed.", "Start it again");
+});
+$("test-notification").onclick = () => void tellBackground({ type: "test" });
 
 // ---------- start ----------
 
-chrome.tabs.onActivated.addListener(() => void followTab());
+openTab("search");
+chrome.tabs.onActivated.addListener(() => void followBrowser());
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (id === tabId && (change.url || change.status)) void followTab();
+  if (id === tabId && (change.url || change.status)) void followBrowser();
 });
-void followTab();
+// Seen: the check mark on the icon can go.
+void tellBackground({ type: "opened" });
+document.addEventListener("pointerdown", () => void tellBackground({ type: "opened" }));
+void followBrowser();
+void followPlayer();
+void followStatus();

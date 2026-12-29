@@ -13,7 +13,7 @@ export type State =
 
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
-  progress?: number; stopping?: boolean; coverage?: Coverage;
+  progress?: number; coverage?: Coverage;
 }
 
 export interface Quote { segment_id: number; start: number; text: string }
@@ -30,9 +30,15 @@ export interface SearchResponse {
 export type SettingValue = string | number | boolean;
 
 export interface Setting {
-  name: string; label: string; help: string; value: SettingValue; default: SettingValue;
+  name: string; group: string; label: string; help: string; value: SettingValue; default: SettingValue;
   choices: (string | number)[] | null; low: number | null; high: number | null;
 }
+
+export interface Line { start: number; end: number; text: string }
+
+export interface Transcript { lines: Line[]; muted: [number, number][]; last: number; transcribed_until: number }
+
+export interface Status { gpu_in_use: boolean; gpu_gb: number; active: VideoKey | null; queued: number }
 
 interface Connection { port: number; token: string }
 
@@ -46,7 +52,9 @@ async function launch(): Promise<Connection> {
     throw new Error(`Chrome could not start the companion. Run launcher\\install.ps1 once. (${(e as Error).message})`);
   }
   if (!reply?.ok) throw new Error(reply?.error ?? "The companion did not answer");
-  return { port: reply.port, token: reply.token };
+  const made = { port: reply.port, token: reply.token };
+  await chrome.storage.session.set({ connection: made }); // for the background script
+  return made;
 }
 
 export function connect(): Promise<Connection> {
@@ -79,6 +87,20 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
   return data as T;
 }
 
+/** Asks without ever starting the companion. null means it is not running. */
+async function peek<T>(path: string): Promise<T | null> {
+  const { connection: made } = await chrome.storage.session.get("connection") as { connection?: Connection };
+  if (!made) return null;
+  try {
+    const response = await fetch(`http://127.0.0.1:${made.port}${path}`, {
+      headers: { Authorization: `Bearer ${made.token}` },
+    });
+    return response.ok ? await response.json() as T : null;
+  } catch {
+    return null;
+  }
+}
+
 const path = ({ site, id }: VideoKey) => `/v1/videos/${encodeURIComponent(site)}/${encodeURIComponent(id)}`;
 
 export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));
@@ -86,6 +108,11 @@ export const transcribe = (key: VideoKey) => call<Video>("POST", "/v1/videos", {
 export const cancelOrRemove = (key: VideoKey) => call<Video>("DELETE", path(key));
 export const search = (key: VideoKey, query: string) =>
   call<SearchResponse>("POST", "/v1/search", { site: key.site, id: key.id, query, mode: "text" });
+export const getTranscript = (key: VideoKey, after: number) =>
+  call<Transcript>("GET", `${path(key)}/transcript?after=${after}`);
+export const peekStatus = () => peek<Status>("/v1/status");
+export const peekVideo = (key: VideoKey) => peek<Video>(path(key));
+export const stopCompanion = () => call<unknown>("POST", "/v1/stop");
 export const getSettings = () => call<Setting[]>("GET", "/v1/settings");
 export const changeSetting = (name: string, value: SettingValue) =>
   call<Setting[]>("PUT", "/v1/settings", { name, value });

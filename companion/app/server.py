@@ -16,11 +16,13 @@ from .jobs import Jobs
 from .pipeline import remove
 from .search.text import search
 from .sites import SITES
+from .transcript import lines
 
 VERSION = "0.1.0"
 PORT = 8765
 ORIGIN = "chrome-extension://gkkmkhblfgenmiginhkllfidiendpiih"
 IDLE_EXIT = 30 * 60
+GPU_GB = {4: 2.3, 8: 2.9, 16: 3.8}  # measured on an RTX 3060 Ti, by batch size
 log = logging.getLogger(__name__)
 
 
@@ -67,7 +69,7 @@ def describe(conn, jobs, site, video_id) -> dict:
             "coverage": db.coverage(conn, video)}
 
 
-def create_app(jobs: Jobs, token: str) -> FastAPI:
+def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         jobs.start()
@@ -86,7 +88,8 @@ def create_app(jobs: Jobs, token: str) -> FastAPI:
             return JSONResponse({"detail": "Not allowed"}, 403)
         if not hmac.compare_digest(sent.encode(), f"Bearer {token}".encode()):
             return JSONResponse({"detail": "Wrong token"}, 401)
-        app.state.last_used = time.monotonic()
+        if request.url.path != "/v1/status":  # an open panel asks this all the time
+            app.state.last_used = time.monotonic()
         return await call_next(request)
 
     def connection():
@@ -94,7 +97,22 @@ def create_app(jobs: Jobs, token: str) -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"app": "vod-search", "version": VERSION, "model_loaded": jobs.transcriber is not None}
+        return {"app": "vod-search", "version": VERSION}
+
+    @app.get("/v1/status")
+    def status():
+        active, transcriber = jobs.active, jobs.transcriber
+        return {"gpu_in_use": transcriber is not None,
+                "gpu_gb": GPU_GB[transcriber.settings.batch_size] if transcriber else 0,
+                "active": {"site": active[0], "id": active[1]} if active else None,
+                "queued": len(jobs.queue)}
+
+    @app.post("/v1/stop")
+    def stop_program():
+        """Closes the companion. A video that was being transcribed continues the next time."""
+        jobs.close()
+        stop()
+        return {"stopped": True}
 
     @app.post("/v1/videos")
     def add(key: VideoKey):
@@ -107,7 +125,7 @@ def create_app(jobs: Jobs, token: str) -> FastAPI:
             conn.close()
 
     @app.get("/v1/videos/{site}/{video_id}")
-    def status(site: str, video_id: str):
+    def video_status(site: str, video_id: str):
         checked(site, video_id)
         conn = connection()
         try:
@@ -125,6 +143,18 @@ def create_app(jobs: Jobs, token: str) -> FastAPI:
             if video and not jobs.cancel(conn, site, video_id):
                 remove(conn, video)
             return describe(conn, jobs, site, video_id)
+        finally:
+            conn.close()
+
+    @app.get("/v1/videos/{site}/{video_id}/transcript")
+    def transcript(site: str, video_id: str, after: int = 0):
+        checked(site, video_id)
+        conn = connection()
+        try:
+            video = db.find_video(conn, site, video_id)
+            if not video:
+                raise HTTPException(404, "This video has not been transcribed yet")
+            return lines(conn, video["id"], after)
         finally:
             conn.close()
 
@@ -168,7 +198,11 @@ def main():
         config.data_dir() / "companion.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     jobs = Jobs()
-    app = create_app(jobs, get_token())
+
+    def stop():
+        server.should_exit = True
+
+    app = create_app(jobs, get_token(), stop)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_config=None, access_log=False))
 
     def exit_when_idle():
@@ -178,7 +212,7 @@ def main():
                 app.state.last_used = time.monotonic()
             elif time.monotonic() - app.state.last_used > IDLE_EXIT:
                 log.info("Idle, stopping")
-                server.should_exit = True
+                stop()
                 return
 
     threading.Thread(target=exit_when_idle, daemon=True).start()

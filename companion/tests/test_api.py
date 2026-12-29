@@ -9,12 +9,15 @@ from fastapi.testclient import TestClient
 from app import audio, config, db, jobs as jobs_module, server
 from app.sites import SITES
 from app.sites.base import Metadata, SiteError
+from app.transcribe.base import Cancelled
 
 URL = "/v1/videos/twitch/1"
 
 
 class FakeTranscriber:
     name = "fake"
+    settings = config.Settings()
+    closed = False
 
     def __init__(self):
         self.go = threading.Event()   # each window waits for this
@@ -23,7 +26,14 @@ class FakeTranscriber:
     def transcribe(self, sound):
         self.started.set()
         assert self.go.wait(5)
+        if self.closed:
+            raise Cancelled
         return [spoken(1, "hello gpu")]
+
+
+    def close(self):
+        self.closed = True
+        self.go.set()
 
 
 @pytest.fixture
@@ -96,9 +106,11 @@ def test_cancel_and_continue(client, fake):
     assert fake.started.wait(5)
     assert client.get("/v1/videos/twitch/2").json()["state"] == "queued"
     assert client.delete("/v1/videos/twitch/2").json()["state"] == "cancelled"
-    assert client.delete(URL).json()["stopping"] is True
-    fake.go.set()
+    assert client.get("/v1/status").json()["gpu_in_use"] is True
+    client.delete(URL)
+    assert client.get("/v1/status").json()["gpu_in_use"] is False
     assert wait_for(client, "cancelled")["stopping"] is False
+    fake.closed = False
     client.post("/v1/videos", json={"site": "twitch", "id": "1"})
     wait_for(client, "ready")
 
@@ -133,3 +145,36 @@ def test_settings(client):
     bad = client.put("/v1/settings", json={"name": "batch_size", "value": 5})
     assert bad.status_code == 400 and "4, 8, 16" in bad.json()["detail"]
     assert all(s["value"] == s["default"] for s in client.delete("/v1/settings").json())
+
+
+def test_graphics_card_is_free_when_done(client, fake):
+    fake.go.set()
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    wait_for(client, "ready")
+    for _ in range(100):
+        status = client.get("/v1/status").json()
+        if status["active"] is None:
+            break
+        time.sleep(0.02)
+    assert status == {"gpu_in_use": False, "gpu_gb": 0, "active": None, "queued": 0}
+    assert fake.closed
+
+
+def test_transcript_can_be_fetched_in_parts(client, fake):
+    assert client.get(URL + "/transcript").status_code == 404
+    fake.go.set()
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    wait_for(client, "ready")
+    t = client.get(URL + "/transcript").json()
+    assert t["lines"][0] == {"start": 1, "end": 2, "text": "hello gpu"} and t["transcribed_until"] == 1500
+    assert client.get(f"{URL}/transcript?after={t['last']}").json()["lines"] == []
+
+
+def test_stopping_the_program_keeps_the_job(data, fake):
+    stopped = []
+    app = server.create_app(jobs_module.Jobs(), "secret", lambda: stopped.append(1))
+    with TestClient(app, base_url="http://127.0.0.1:8765", headers={"Authorization": "Bearer secret"}) as c:
+        c.post("/v1/videos", json={"site": "twitch", "id": "1"})
+        assert fake.started.wait(5)
+        c.post("/v1/stop")
+        assert stopped and wait_for(c, "queued")

@@ -1,8 +1,9 @@
 /** Shows progress on the icon and a notification at the end, also when the panel is closed. */
-import { HOST, isWorking, type Video, type VideoKey } from "./api.js";
+import { HOST, isWorking, peekVideo, type Video, type VideoKey } from "./api.js";
 import { link } from "./twitch.js";
 
-const ALARM = "status";
+const ALARM = "status"; // wakes this script if Chrome put it to sleep
+const EVERY = 5000;
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
@@ -12,28 +13,56 @@ async function watched(): Promise<VideoKey[]> {
 
 const same = (a: VideoKey, b: VideoKey) => a.site === b.site && a.id === b.id;
 
-async function setBadge(videos: Video[]) {
-  const active = videos.find((v) => v.state === "transcribing" || v.state === "downloading");
-  const text = active ? `${active.state === "transcribing" ? active.coverage?.percent ?? 0 : 0}%` : videos.length ? "..." : "";
-  await chrome.action.setBadgeBackgroundColor({ color: "#6d3bd1" });
+/** A percentage means the graphics card is in use. A check mark stays until the panel is opened. */
+async function setBadge(working: Video[], finished: Video[]) {
+  const active = working.find((v) => v.state === "transcribing") ?? working.find((v) => v.state === "downloading");
+  if (active) {
+    const percent = active.state === "transcribing" ? active.coverage?.percent ?? 0 : 0;
+    await badge(`${percent}%`, "#6d3bd1", active.state === "transcribing"
+      ? `VOD Search: transcribing, ${percent}%. Using the graphics card.` : "VOD Search: downloading audio");
+  } else if (working.length) {
+    await badge("...", "#6d3bd1", "VOD Search: waiting");
+  } else if (finished.some((v) => v.state === "failed")) {
+    await badge("!", "#b3261e", "VOD Search: transcription failed");
+  } else if (finished.some((v) => v.state === "ready")) {
+    await badge("\u2713", "#1e7d3c", "VOD Search: ready to search");
+  } else {
+    await clearBadge();
+  }
+}
+
+async function badge(text: string, color: string, title: string) {
+  await chrome.action.setBadgeBackgroundColor({ color });
+  await chrome.action.setBadgeTextColor({ color: "#ffffff" });
   await chrome.action.setBadgeText({ text });
+  await chrome.action.setTitle({ title });
+}
+
+async function clearBadge() {
+  await chrome.action.setBadgeText({ text: "" });
+  await chrome.action.setTitle({ title: "VOD Search" });
+}
+
+/** Directly if possible. The launcher knows for sure when there is no answer, but starts a process each time. */
+async function ask(keys: VideoKey[]): Promise<{ running: boolean; videos: Video[] } | null> {
+  const direct = await Promise.all(keys.map(peekVideo));
+  if (direct.every((v) => v !== null)) return { running: true, videos: direct };
+  const reply = await chrome.runtime.sendNativeMessage(HOST, { cmd: "status", videos: keys });
+  return reply?.ok ? reply : null;
 }
 
 function notify(id: string, title: string, message: string) {
   chrome.notifications.create(id, { type: "basic", iconUrl: chrome.runtime.getURL("icon.png"), title, message });
 }
 
+let next: ReturnType<typeof setTimeout> | undefined;
+
 async function check() {
   const keys = await watched();
-  let videos: Video[] = [];
-  if (keys.length) {
-    const reply = await chrome.runtime.sendNativeMessage(HOST, { cmd: "status", videos: keys });
-    if (!reply?.ok) return; // try again at the next alarm
-    if (!reply.running) {
-      notify("stopped", "Transcription stopped", "Open the VOD Search panel to continue.");
-    }
-    videos = reply.videos;
-  }
+  if (!keys.length) return;
+  const reply = await ask(keys);
+  if (!reply) return; // try again at the next alarm
+  const videos = reply.videos;
   for (const v of videos) {
     const name = v.title ?? `VOD ${v.id}`;
     if (v.state === "ready") notify(`${v.site}/${v.id}`, "Ready to search", name);
@@ -44,8 +73,10 @@ async function check() {
   const added = (await watched()).filter((k) => !keys.some((old) => same(old, k)));
   const left = [...working.map(({ site, id }) => ({ site, id })), ...added];
   await chrome.storage.local.set({ watched: left });
-  await setBadge(working);
-  if (!left.length) await chrome.alarms.clear(ALARM);
+  await setBadge(working, videos.filter((v) => !isWorking(v.state)));
+  clearTimeout(next);
+  if (left.length) next = setTimeout(() => void checkSoon(), EVERY);
+  else await chrome.alarms.clear(ALARM);
 }
 
 // One check at a time, or a video could be announced twice.
@@ -64,6 +95,10 @@ chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey },
         await chrome.storage.local.set({ watched: [...keys, { site, id }] });
       }
       if (!(await chrome.alarms.get(ALARM))) await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
+    }
+    if (message.type === "opened" && !(await watched()).length) await clearBadge();
+    if (message.type === "test") {
+      notify("test", "Notifications work", "You will see one like this when a VOD is ready.");
     }
     await checkSoon();
   })().finally(() => reply(true));
