@@ -1,4 +1,4 @@
-"""Measures AI search on subjects whose answer we know.   run.py <engine.exe> <model.gguf> [--whole] [--pick=word,word] [--video=id]"""
+"""Measures AI search on subjects whose answer we know.   run.py <engine.exe> <model.gguf> [--whole] [--pick=word,word] [--video=id] [--quotes]"""
 import json
 import sys
 import time
@@ -35,6 +35,9 @@ try:
             hits, wanted = hits + sum(ok), wanted + len(ok)
             print(f"{'ok  ' if all(ok) else 'MISS'} {time.time() - t:4.1f}s {query}: " + " | ".join(
                 f"{int(r['start'])}{'' if r['confidence'] == 'strong' else '?'} {r['summary'][:70]}" for r in found[:5]), flush=True)
+            if "--quotes" in sys.argv:
+                for r in found[:3]:
+                    print("        ", " / ".join(q["text"] for q in r["quotes"]))
         for query in sets["absent"]:
             t = time.time()
             found = find(conn, video, query, settings, embedder, ai, whole)

@@ -83,3 +83,6 @@ Test set `eval/queries.json`: 12 known places and 8 absent subjects in one 5-hou
 Checking the whole 5-hour VOD with the 4B takes 28 s and found the one subject the normal search missed ("conspiracy theories").
 
 Test set over 3 VODs (32 places, 20 absent subjects), local 4B, normal search: 29 of 32 found, 1 wrong "yes" (a word puzzle about violin parts for "learning to play the violin"). A stricter instruction did not fix that one.
+
+Quotes of an AI result are chosen by meaning (`best_lines`), not by the AI: asking the 4B for them too made it miss 2 of 9 places.
+OpenAI `gpt-6-luna`, tried by the user on 4 subjects: 4 of 4 right, including "where to buy alcohol in Canada", which the 4B misses.

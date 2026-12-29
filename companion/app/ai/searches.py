@@ -11,7 +11,7 @@ from .base import AIError
 from .find import all_lines, find
 
 log = logging.getLogger(__name__)
-VERSION = 1  # raise it when answers to the same question would change
+VERSION = 2  # raise it when answers to the same question would change
 
 
 class Stopped(Exception):

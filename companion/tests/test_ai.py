@@ -5,6 +5,7 @@ import threading
 import time
 
 import httpx
+import numpy as np
 import pytest
 from conftest import FakeEmbedder, spoken
 from test_api import client, fake, wait_for  # noqa: F401 (fixtures)
@@ -58,6 +59,16 @@ def test_places_come_from_the_database(conn, video):
 def test_line_numbers_it_was_not_given_are_rejected(conn, video):
     v = video(spoken(10, "my dog is great"), spoken(100, "something else"))
     assert run(conn, v, FakeAI(place(0, 7), place(-1, 0), place(99, 99))) == []
+
+
+def test_quotes_are_the_lines_that_show_it(conn, video, monkeypatch):
+    v = video(spoken(10, "so anyway that was fun"), spoken(13, "my dog is great"), spoken(16, "right"),
+              spoken(18, "he is a good dog"), spoken(100, "bye"))
+    # A stand-in for meaning: a line is close to the subject if it has "dog" in it.
+    monkeypatch.setattr(FakeEmbedder, "passages", lambda self, texts: np.array(
+        [[float("dog" in t)] * 4 for t in texts], np.float32))
+    found = run(conn, v, FakeAI(place(0, 3)), whole=True)
+    assert [q["text"] for q in found[0]["quotes"]] == ["my dog is great", "he is a good dog"]
 
 
 def test_places_close_together_become_one(conn, video):
