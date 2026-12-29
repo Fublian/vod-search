@@ -95,11 +95,13 @@ def describe(conn, jobs, chat, site, video_id) -> dict:
     state = video["state"]
     key = (site, video_id)
     run = jobs.active.get(key)
+    until = db.transcribed_until(conn, video["id"])
+    said_at = video["began_at"] + until if video["live"] and video["began_at"] and until else None
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
             "error": video["error"], "source": video["transcript_source"], "progress": round(run.fraction, 3) if run else 0,
             "stopping": run is not None and run.stopping, "ahead": jobs.ahead(key),
             "live": bool(video["live"]), "keep_up": key in jobs.following, "next_update": jobs.next_update(key),
-            "coverage": db.coverage(conn, video), "until": db.transcribed_until(conn, video["id"]), "chat": chat.describe(conn, video)}
+            "coverage": db.coverage(conn, video), "until": until, "said_at": said_at, "chat": chat.describe(conn, video)}
 
 
 def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:

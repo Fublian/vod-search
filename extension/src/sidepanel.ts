@@ -152,13 +152,16 @@ function showProblem(text: string, button: string) {
   });
 }
 
-function show(next: Video) {
-  const old = video;
-  video = next;
-  const working = api.isWorking(next.state);
-  if (old && api.isWorking(old.state) && !working) void tellBackground({ type: "check" });
+/** How long ago the last transcribed moment of a live stream was said. */
+function ago({ said_at }: Video): string {
+  if (!said_at) return "";
+  const seconds = Math.max(0, Date.now() / 1000 - said_at), all = Math.floor(seconds / 60), hours = Math.floor(all / 60);
+  if (all < 1) return ` (${Math.max(10, Math.floor(seconds / 10) * 10)} s ago)`;
+  return ` (${hours ? `${hours} h ` : ""}${all % 60} min ago)`;
+}
 
-  $("title").textContent = next.title ?? "VOD Search";
+function showInfo(next: Video) {
+  const working = api.isWorking(next.state);
   const c = next.coverage;
   const live = next.live || next.state === "live"; // it has no length yet
   const about = [next.channel, c?.duration_seconds && !live ? clock(c.duration_seconds) : ""].filter(Boolean).join(", ");
@@ -171,12 +174,27 @@ function show(next: Video) {
     downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%`,
     transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%`,
     ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
-    live: `${next.live ? "Live" : "Ended, but YouTube is still working on it"}. Transcribed up to ${clock(next.until ?? 0)}`,
+    live: `${next.live ? "Live" : "Ended, but YouTube is still working on it"}. Transcribed up to ${clock(next.until ?? 0)}${ago(next)}`,
     failed: "Transcription failed",
     cancelled: percent ? `Stopped at ${percent}%` : "Stopped",
   };
   const updating = next.keep_up && working && hasText(next); // say the same as between two updates
   $("info").textContent = [about, updating ? `${states.live}, updating...` : states[next.state]].filter(Boolean).join(" - ");
+}
+
+setInterval(() => {
+  if (video?.said_at) showInfo(video);
+}, 10_000);
+
+function show(next: Video) {
+  const old = video;
+  video = next;
+  const working = api.isWorking(next.state);
+  if (old && api.isWorking(old.state) && !working) void tellBackground({ type: "check" });
+
+  $("title").textContent = next.title ?? "VOD Search";
+  showInfo(next);
+  const c = next.coverage;
   $("error").textContent = next.state === "failed" ? next.error ?? "" : "";
   showControls(next);
   clearTimeout(poll);

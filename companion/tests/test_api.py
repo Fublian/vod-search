@@ -206,3 +206,12 @@ def test_only_live_streams_can_be_kept_up_with(client, conn, fake):
     assert client.put("/v1/live", json={**key, "on": True}).status_code == 409
     assert client.post("/v1/live/seen", json=key).json() == {"keep_up": False}
     assert client.put("/v1/live", json={**key, "on": False}).json()["keep_up"] is False
+
+
+def test_says_when_the_last_moment_of_a_live_stream_was_said(client, conn, fake):
+    fake.go.set()
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    wait_for(client, "ready")
+    assert client.get(URL).json()["said_at"] is None
+    db.update_video(conn, db.find_video(conn, "twitch", "1")["id"], live=1, began_at=1_000_000)
+    assert client.get(URL).json()["said_at"] == 1_001_500

@@ -1,4 +1,5 @@
 import sqlite3
+import time
 
 import httpx
 import numpy as np
@@ -184,6 +185,7 @@ def test_live_stream_grows_and_then_ends(conn, monkeypatch, data):
     video_id = run()
     video = lambda: db.find_video(conn, "twitch", "1")
     assert video()["state"] == "live" and video()["live"] == 1
+    assert video()["began_at"] == pytest.approx(time.time() - 700, abs=5)
     first = db.transcribed_until(conn, video_id)
     assert all(0 <= start < 10 for start in decoded)  # inside the piece, not in the whole stream
     calls = transcriber.calls

@@ -80,8 +80,8 @@ def connect(path) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
-    # live: still going on. starts_s: what was said before this could no longer be fetched.
-    for name, kind in (("live", "INTEGER"), ("starts_s", "REAL")):
+    # live: still going on. began_at: the clock time (Unix) of 0:00:00 in a live stream. starts_s: what was said before this could no longer be fetched.
+    for name, kind in (("live", "INTEGER"), ("starts_s", "REAL"), ("began_at", "REAL")):
         if name not in columns:  # older libraries
             try:
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {kind} NOT NULL DEFAULT 0")

@@ -1,6 +1,7 @@
 """Download, transcribe and store one video. Can be stopped at any time and picks up where it was."""
 import msvcrt
 import threading
+import time
 from contextlib import contextmanager
 
 from . import audio, db
@@ -78,6 +79,8 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
     db.update_video(conn, video_id, title=meta.title, channel=meta.channel, duration_s=meta.duration,
                     published_at=meta.published_at, language=settings.language, live=int(meta.live and not meta.over))
     db.set_muted(conn, video_id, db.stream_ended(conn, video_id, meta.muted) if was_live and not meta.live else meta.muted)
+    if meta.live:  # its newest moment is now. Asked again at every update, because streams can pause
+        db.update_video(conn, video_id, began_at=time.time() - meta.duration)
     at = db.transcribed_until(conn, video_id)
     if not at and meta.begins:
         at = meta.begins

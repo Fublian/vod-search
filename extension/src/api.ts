@@ -17,6 +17,7 @@ export interface Video extends VideoKey {
   progress?: number; ahead?: number; // videos that are done before this one
   live?: boolean; keep_up?: boolean; next_update?: number | null; // seconds
   coverage?: Coverage; until?: number; // seconds transcribed so far
+  said_at?: number | null; // live: the clock time (Unix) of that moment
   chat?: { state: "none" | "waiting" | "downloading" | "ready" | "failed"; progress: number };
 }
 
