@@ -37,6 +37,24 @@ def _quote(conn, segment_id, at, video_id, shown):
     return {"segment_id": s.id, "start": at, "text": " ".join(p for p in parts if p)}
 
 
+def describe_group(conn, video_id, g, settings) -> dict:
+    """One place where the subject is talked about, with quotes."""
+    exact = [m for m in g if m[2] == "word"]
+    # Prefer real matches, and quote each sentence once.
+    sentences = {}
+    for at, segment, _ in exact or g:
+        sentences.setdefault(segment, at)
+    quoted = list(sentences.items())[:QUOTES]
+    shown = {segment for segment, _ in quoted}
+    last = conn.execute("SELECT max(end_s) FROM segments WHERE id IN (?, ?)", (g[-1][1], g[0][1])).fetchone()[0]
+    start = (exact or g)[0][0]
+    return {"start": start, "end": last, "seek_to": max(0, int(start) - settings.start_early_seconds),
+            "confidence": "strong" if exact else "possible",
+            "match": "word" if exact else "close_spelling", "source": "speech", "summary": None,
+            "times_said": len(g),
+            "quotes": [_quote(conn, s, at, video_id, shown) for s, at in quoted]}
+
+
 def search(conn, video, query, settings, embedder):
     query_terms = terms(query)
     if not query_terms:
@@ -45,23 +63,8 @@ def search(conn, video, query, settings, embedder):
     hits = find_words(conn, video_id, query_terms)
     hits += find_close(conn, video_id, query_terms, hits, settings.close_spelling, embedder.is_common)
 
-    results = []
-    for g in group(matches(hits, len(query_terms)), settings.group_gap_seconds):
-        exact = [m for m in g if m[2] == "word"]
-        # Prefer real matches, and quote each sentence once.
-        sentences = {}
-        for at, segment, _ in exact or g:
-            sentences.setdefault(segment, at)
-        quoted = list(sentences.items())[:QUOTES]
-        shown = {segment for segment, _ in quoted}
-        last = conn.execute("SELECT max(end_s) FROM segments WHERE id IN (?, ?)", (g[-1][1], g[0][1])).fetchone()[0]
-        start = (exact or g)[0][0]
-        results.append({
-            "start": start, "end": last, "seek_to": max(0, int(start) - settings.start_early_seconds),
-            "confidence": "strong" if exact else "possible",
-            "match": "word" if exact else "close_spelling", "source": "speech", "summary": None,
-            "times_said": len(g),
-            "quotes": [_quote(conn, s, at, video_id, shown) for s, at in quoted]})
+    results = [describe_group(conn, video_id, g, settings)
+               for g in group(matches(hits, len(query_terms)), settings.group_gap_seconds)]
 
     related = []
     for row, score in find_related(conn, video_id, embedder.question(query), embedder.name,

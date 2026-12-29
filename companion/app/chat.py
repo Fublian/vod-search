@@ -19,7 +19,7 @@ TOOL = ("TwitchDownloaderCLI-1.56.7-Windows-x64.zip",
         "https://github.com/lay295/TwitchDownloader/releases/download/1.56.7/TwitchDownloaderCLI-1.56.7-Windows-x64.zip",
         "8d726dd16899c58cee30964fd6c0619740fc7b88999829bb5d2be2873d938793")
 LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.+?): (.*)")
-BOTS = {"nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "botrixoficial", "sery_bot"}
+BOTS = {"nightbot", "streamelements", "streamlabs", "moobot", "fossabot", "wizebot", "botrixoficial", "botrix", "sery_bot"}
 
 
 def tool_path():
@@ -45,6 +45,15 @@ def useful(name, text) -> str:
     """What is left of a message without names, or nothing if it is a command or from a bot."""
     text = " ".join(re.sub(r"@[\w.-]+", " ", text).split())[:500]  # @names are viewers, not subjects
     return "" if text.startswith("!") or name.lower().lstrip("@") in BOTS else text
+
+
+def read_own(found) -> list[tuple[str, float, int]]:
+    """The same from (name, text, seconds, user)."""
+    users, messages = {}, []
+    for name, text, at, user in found:
+        if text := useful(name, text):
+            messages.append((text, at, users.setdefault(user, len(users))))
+    return messages
 
 
 def read_youtube(path) -> list[tuple[str, float, int]]:
@@ -99,7 +108,7 @@ class ChatDownloads:
         key = (video["site"], video["site_id"])
         if not config.load().chat_hints or self.describe(conn, video)["state"] != "none":
             return
-        if SITES[key[0]].chat_command(key[1], config.data_dir()) is None:
+        if not SITES[key[0]].own_chat and SITES[key[0]].chat_command(key[1], config.data_dir()) is None:
             return
         with self.changed:
             self.queue.append(key)
@@ -168,8 +177,14 @@ class ChatDownloads:
         folder.mkdir(exist_ok=True)
         target = folder / f"{site}-{site_id}.txt"
         command = SITES[site].chat_command(site_id, target)
+
+        def progress(fraction):
+            self.fraction = fraction
+
         try:
-            if site == "youtube":
+            if SITES[site].own_chat:
+                messages = read_own(SITES[site].get_chat(site_id, progress, lambda: self.stopping))
+            elif site == "youtube":
                 self._download([sys.executable, "-m", "yt_dlp", *command])
                 saved = target.with_name(target.name + ".live_chat.json")
                 messages = read_youtube(saved) if saved.exists() else []  # most videos have no chat

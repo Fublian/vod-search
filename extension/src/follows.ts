@@ -1,0 +1,65 @@
+/** Reads which channels the user follows from the site's own page, in their own browser. Never touches passwords or login tokens. */
+
+const PAGES: Record<string, string> = {
+  twitch: "https://www.twitch.tv/directory/following/channels",
+  youtube: "https://www.youtube.com/feed/channels",
+  kick: "https://kick.com/following/channels",
+};
+
+export interface Follow { login: string; name: string }
+
+/** Runs inside the page. Scrolls on until no more channels appear. */
+async function read(site: string): Promise<Follow[] | "login"> {
+  const start = location.pathname, found = new Map<string, string>();
+  const notChannels = ["directory", "videos", "settings", "subscriptions", "search", "downloads", "following", "browse", "categories", "category", "clips", "login", "signup", "wallet", "drops"];
+  const began = Date.now();
+  let last = Date.now();
+  while (Date.now() - began < 90_000 && Date.now() - last < (found.size ? 3500 : 12_000)) {
+    if (location.pathname !== start) return "login"; // sent away, because this page is only for who is logged in
+    let links = [...document.querySelectorAll<HTMLAnchorElement>(site === "youtube" ? "ytd-channel-renderer a[href]" : "main a[href]")];
+    if (site === "youtube" && !links.length) links = [...document.querySelectorAll<HTMLAnchorElement>("#page-manager a[href^='/@']")];
+    for (const a of links) {
+      if (new URL(a.href).origin !== location.origin) continue;
+      const path = decodeURIComponent(new URL(a.href).pathname).replace(/\/$/, "");
+      const login = path.match(site === "youtube" ? /^\/(?:channel\/)?(@[^/]+|UC[\w-]{22})$/ : /^\/([A-Za-z0-9_-]{1,40})$/)?.[1];
+      if (!login || notChannels.includes(login.toLowerCase())) continue;
+      const own = a.closest("ytd-channel-renderer")?.querySelector("ytd-channel-name #text, #channel-title")?.textContent?.trim();
+      const text = a.textContent?.trim() ?? "";
+      const name = own || (text.toLowerCase() === login.toLowerCase() ? text : "");
+      if (!found.has(login)) last = Date.now();
+      if (name || !found.has(login)) found.set(login, name || found.get(login) || login);
+    }
+    // To the very end, in whichever part of the page scrolls. First a bit up, because some pages only notice a change.
+    for (let e: Element | null = links.at(-1) ?? null; e; e = e.parentElement) {
+      if (e.scrollHeight <= e.clientHeight + 1) continue;
+      e.scrollTop = Math.max(0, e.scrollTop - 200);
+      e.scrollTop = e.scrollHeight;
+    }
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return [...found].map(([login, name]) => ({ login, name }));
+}
+
+/** Opens the page in front, because sites do not load the rest of a list in a hidden tab, and closes it again. */
+export async function readFollows(site: string): Promise<Follow[] | "login"> {
+  const [before] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = await chrome.tabs.create({ url: PAGES[site]!, ...(before?.id === undefined ? {} : { openerTabId: before.id }) });
+  const id = tab.id!;
+  let done: Follow[] | "login" = "login";
+  try {
+    for (let i = 0; i < 100 && (await chrome.tabs.get(id)).status !== "complete"; i++) await new Promise((r) => setTimeout(r, 200));
+    const url = (await chrome.tabs.get(id)).url ?? "";
+    if (url.startsWith(PAGES[site]!)) {
+      const [answer] = await chrome.scripting.executeScript({ target: { tabId: id }, func: read, args: [site] });
+      done = (answer?.result as Follow[] | "login" | undefined) ?? "login";
+    }
+  } catch (e) {
+    if (!(await chrome.tabs.get(id).catch(() => null))) throw new Error("The page was closed before all channels were read.", { cause: e });
+    throw e;
+  }
+  if (done !== "login" && done.length) {
+    await chrome.tabs.remove(id);
+    if (before?.id !== undefined) await chrome.tabs.update(before.id, { active: true }).catch(() => {});
+  } // otherwise it stays, so the user can log in there
+  return done;
+}

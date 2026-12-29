@@ -6,7 +6,7 @@ import yt_dlp
 from yt_dlp.extractor.twitch import TwitchBaseIE
 
 from . import hls
-from .base import Metadata, Quiet, Site, SiteError
+from .base import Metadata, Quiet, Recent, Site, SiteError
 
 VOD = re.compile(r"(?:https?://)?(?:www\.|m\.)?twitch\.tv/(?:videos|[^/?#]+/v(?:ideo)?)/(\d{1,20})(?:[/?#].*)?")
 
@@ -29,8 +29,13 @@ LIVE_VOD = """query($login: String!) { user(login: $login) { stream { id }
   videos(first: 3, type: ARCHIVE, sort: TIME) { edges { node { id status } } } } }"""
 
 
+RECENT = """query($login: String!) { user(login: $login) { displayName
+  videos(first: 15, type: ARCHIVE, sort: TIME) { edges { node { id status title lengthSeconds publishedAt } } } } }"""
+
+
 class Twitch(Site):
     name = "twitch"
+    logins = r"[a-z0-9_]{1,25}"
 
     def valid_id(self, text):
         return re.fullmatch(r"[0-9]{1,20}", text) is not None
@@ -63,13 +68,30 @@ class Twitch(Site):
             published_at=datetime.fromtimestamp(published, timezone.utc).isoformat() if published else None,
             muted=muted_ranges(playlist))
 
-    def live_vod(self, login):
+    @staticmethod
+    def _ask(query, login):
+        """What Twitch says about this user, or None if there is no such user."""
         with yt_dlp.YoutubeDL({"quiet": True, "logger": Quiet()}) as ydl:
             headers = {"Client-ID": TwitchBaseIE(ydl)._CLIENT_ID}  # the public one that the website uses
+        answer = httpx.post("https://gql.twitch.tv/gql", timeout=15, headers=headers,
+                            json={"query": query, "variables": {"login": login}}).raise_for_status().json()
+        return answer["data"]["user"]
+
+    def recent(self, login):
         try:
-            answer = httpx.post("https://gql.twitch.tv/gql", timeout=15, headers=headers,
-                                json={"query": LIVE_VOD, "variables": {"login": login}}).raise_for_status().json()
-            user = answer["data"]["user"] or {}
+            user = self._ask(RECENT, login)
+            if user is None:
+                return None
+            videos = [e["node"] for e in (user.get("videos") or {}).get("edges") or []]
+            return user["displayName"], [
+                Recent(v["id"], v["title"] or v["id"], datetime.fromisoformat(v["publishedAt"]).timestamp(), v["lengthSeconds"])
+                for v in videos if v["status"] == "RECORDED" and self.valid_id(v["id"])]
+        except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError):
+            raise SiteError("Twitch did not answer. It is tried again later.") from None
+
+    def live_vod(self, login):
+        try:
+            user = self._ask(LIVE_VOD, login) or {}
             videos = [e["node"] for e in (user.get("videos") or {}).get("edges") or []]
         except (httpx.HTTPError, ValueError, LookupError, TypeError, AttributeError):
             raise SiteError("Twitch did not say whether this channel is live. Try again.") from None

@@ -10,6 +10,17 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
   return e;
 }
 
+/** One of the drawings at the top of sidepanel.html. */
+export function picture(id: string, className = ""): SVGElement {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("class", className);
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  use.setAttribute("href", `#${id}`);
+  svg.append(use);
+  return svg;
+}
+
 export function clock(seconds: number): string {
   const s = Math.floor(seconds);
   const two = (n: number) => String(n).padStart(2, "0");

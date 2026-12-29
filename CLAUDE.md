@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams. The user tried Kick VODs, the list of videos and the time left: all work. Waiting for the user to try jumping on a live Twitch page while logged in.
+**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work. New: search in all videos (channels, dates), channels that are transcribed automatically, Kick chat, copying a link. Waiting for the user to try importing the channels they follow: it was only tested on stand-in pages, because it needs a login.
 Left: test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -73,7 +73,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - It only adds passages for the AI to read, and a separate "Only in chat" list. Failures are shown as a note and nothing else.
 
 - YouTube: only the chat of finished streams, through yt-dlp. Messages at 0:00 are from the waiting room and are dropped. In one 12-hour stream the chat ran hours past the end of the video, so a chat that does not fit is rejected.
-- Kick chat is not supported.
+- Kick: from its website (`Kick.get_chat`), in blocks of 5 seconds with at most 25 messages, counted from the clock time in the playlist. Over about 3 hours, blocks are skipped evenly. Takes 1 to 3 minutes.
 
 **Kick** (`sites/kick.py`)
 - The ID is `channel.uuid`, because a VOD's address needs both. The API only answers to a browser look-alike (yt-dlp with curl_cffi).
@@ -83,6 +83,18 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 **YouTube** (`sites/youtube.py`)
 - Captions first (json3, with word times): seconds, no graphics card. Whisper when there are none, or when the user asks for it under Settings > This video.
 - During an advertisement the player shows the ad's time, so the panel does not jump then and says so.
+
+**Search in all videos** (`search/everywhere.py`, `everywhere.ts`)
+- Words and close spellings only: quick, and free. AI in many videos would cost money or graphics memory, so ask the user first.
+- Dates are those of the video, in the user's time zone; the last day is included. Videos without a date are left out and counted.
+
+**Channels** (`auto.py`, `presence.py`, `channels.ts`, `follows.ts`)
+- No channel is selected until the user does it. Importing only adds names.
+- Followed channels are read from the site's own page in the user's browser. Never read cookies or login tokens.
+- Automatic videos wait in `Jobs.later`, make room for everything the user asks for, and by default use the graphics card only when the user is away (no input for 10 minutes, nothing full-screen). `_watch_user` frees it within about a second; keep it that way, the user games on this PC. Captions need no graphics card, so those are read at any time.
+- `auto_seen` keeps a deleted video from coming back. A failure leaves no trace in the list and is tried 5 times.
+- `background.ts` starts the companion every 30 minutes to look, unless the user closed it. It stops after 3 minutes if there is nothing to do.
+- No notifications for automatic videos.
 
 **Live streams, all sites**
 - New parts are added when the user presses **Get the newest part**, or by **Keep up with the stream** (off by default). Keep up lives in memory only (`Jobs.following`) and stops when the stream ends, after 3 failures, after `live_hours`, or when the stream is no longer open in a browser tab: `background.ts` says every 30 s that it is. Never make it survive a restart.

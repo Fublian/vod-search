@@ -39,6 +39,13 @@ CREATE VIRTUAL TABLE IF NOT EXISTS chat USING fts5(   -- user is only a number, 
 CREATE TRIGGER IF NOT EXISTS videos_delete_chat AFTER DELETE ON videos BEGIN
   DELETE FROM chat WHERE video_id = old.id;
 END;
+CREATE TABLE IF NOT EXISTS channels (        -- auto: the user chose to have its new videos transcribed
+  site TEXT NOT NULL, login TEXT NOT NULL, name TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0,
+  checked_at REAL NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (site, login)
+);
+CREATE TABLE IF NOT EXISTS auto_seen (       -- so a video that was deleted or keeps failing does not come back
+  site TEXT NOT NULL, site_id TEXT NOT NULL, login TEXT NOT NULL, tries INTEGER NOT NULL, PRIMARY KEY (site, site_id)
+);
 CREATE TABLE IF NOT EXISTS ai_answers (      -- so the same question costs nothing the second time
   video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
   question TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (video_id, question)
@@ -81,7 +88,8 @@ def connect(path) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
     # live: still going on. began_at: the clock time (Unix) of 0:00:00 in a live stream. starts_s: what was said before this could no longer be fetched.
-    for name, kind in (("live", "INTEGER"), ("starts_s", "REAL"), ("began_at", "REAL")):
+    # auto: added because of its channel, so it waits for everything the user asked for.
+    for name, kind in (("live", "INTEGER"), ("starts_s", "REAL"), ("began_at", "REAL"), ("auto", "INTEGER")):
         if name not in columns:  # older libraries
             try:
                 conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {kind} NOT NULL DEFAULT 0")
@@ -110,6 +118,12 @@ def update_video(conn, video_id, **values):
 def remove_video(conn, video_id):
     with conn:
         conn.execute("DELETE FROM videos WHERE id=?", (video_id,))
+
+
+def never_again(conn, site, site_id):
+    """Do not add this video automatically (any more)."""
+    with conn:
+        conn.execute("INSERT INTO auto_seen VALUES (?, ?, '', 99) ON CONFLICT DO UPDATE SET tries=99", (site, site_id))
 
 
 def stream_ended(conn, video_id, muted) -> list:

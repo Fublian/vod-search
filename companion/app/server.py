@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import config, db, gpu
+from . import auto, config, db, gpu
 from .ai import providers
 from .ai.base import AIError
 from .ai.find import EXPAND, Terms
@@ -22,6 +22,7 @@ from .ai.searches import Searches, cached
 from .chat import ChatDownloads
 from .jobs import Jobs
 from .pipeline import remove
+from .search.everywhere import search_all
 from .search.keyword import terms
 from .search.text import search
 from .sites import SITES
@@ -34,6 +35,7 @@ CODE = max(p.stat().st_mtime_ns for p in Path(__file__).parent.rglob("*.py"))
 PORT = 8765
 ORIGIN = "chrome-extension://gkkmkhblfgenmiginhkllfidiendpiih"
 IDLE_EXIT = 30 * 60
+UNUSED_EXIT = 3 * 60  # when it was only started to look for new videos, and there are none
 log = logging.getLogger(__name__)
 
 
@@ -52,6 +54,32 @@ class LiveRequest(VideoKey):
 
 class SearchRequest(VideoKey):
     query: str = Field(min_length=1, max_length=200)
+
+
+class ChannelName(BaseModel):
+    site: str = Field(max_length=20)
+    login: str = Field(max_length=100)
+    name: str = Field(default="", max_length=100)
+
+
+class ChannelImport(BaseModel):
+    channels: list[ChannelName] = Field(max_length=3000)
+
+
+class ChannelChange(ChannelName):
+    on: bool
+
+
+class SearchedChannel(BaseModel):
+    site: str = Field(max_length=20)
+    channel: str = Field(max_length=200)
+
+
+class SearchAllRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=200)
+    channels: list[SearchedChannel] = Field(default=[], max_length=1000)  # none means all
+    since: float | None = None  # Unix times. until itself is no longer included
+    until: float | None = None
 
 
 class AISearchRequest(SearchRequest):
@@ -88,11 +116,24 @@ def checked(site, video_id):
     return site, video_id
 
 
+def checked_channel(site, login) -> tuple[str, str]:
+    if site in SITES and not (site == "youtube" and login.startswith("UC")):  # those IDs have capitals that matter
+        login = login.lower()
+    if site not in SITES or not re.fullmatch(SITES[site].logins, login):
+        raise HTTPException(400, "That is not the name of a channel")
+    return site, login
+
+
+def visible_state(video) -> str:
+    """An automatic video that nobody asked for waits, possibly for hours. That is not the queue."""
+    return "waiting" if video["auto"] and video["state"] == "queued" else video["state"]
+
+
 def describe(conn, jobs, chat, site, video_id) -> dict:
     video = db.find_video(conn, site, video_id)
     if not video:
         return {"site": site, "id": video_id, "state": "not_indexed"}
-    state = video["state"]
+    state = visible_state(video)
     key = (site, video_id)
     run = jobs.active.get(key)
     until = db.transcribed_until(conn, video["id"])
@@ -100,14 +141,16 @@ def describe(conn, jobs, chat, site, video_id) -> dict:
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
             "error": video["error"], "source": video["transcript_source"], "progress": round(run.fraction, 3) if run else 0,
             "left": run.seconds_left() if run else None, "stopping": run is not None and run.stopping, "ahead": jobs.ahead(key),
-            "live": bool(video["live"]), "keep_up": key in jobs.following, "next_update": jobs.next_update(key),
+            "auto": bool(video["auto"]), "live": bool(video["live"]), "keep_up": key in jobs.following, "next_update": jobs.next_update(key),
             "coverage": db.coverage(conn, video), "until": until, "said_at": said_at, "chat": chat.describe(conn, video)}
 
 
 def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
     searches, installer, chat = Searches(jobs), Installer(), ChatDownloads()
+    looking = auto.Auto(jobs)
 
     def close():
+        looking.close()
         searches.stop()
         installer.stop()
         chat.close()
@@ -116,6 +159,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         jobs.start()
+        looking.thread.start()
         yield
         close()
 
@@ -155,6 +199,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
                 "gpu_gb": gpu.memory_gb([local_ai, *(getattr(t, "pid", None) for t in transcribers)]),
                 "gpu_total_gb": gpu.total_gb(), "at_once": config.load().at_once,
                 "active": [{"site": site, "id": video_id} for site, video_id in list(jobs.active)],
+                "automatic": sum(1 for run in list(jobs.active.values()) if run.auto),
                 "queued": len(jobs.queue)}
 
     @app.post("/v1/stop")
@@ -163,6 +208,78 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         close()
         stop()
         return {"stopped": True}
+
+    @app.get("/v1/channels")
+    def channels():
+        """Those the user follows or added, and what happens with the selected ones."""
+        conn = connection()
+        try:
+            return auto.describe(conn, jobs)
+        finally:
+            conn.close()
+
+    @app.post("/v1/channels/import")
+    def import_channels(request: ChannelImport):
+        """Only adds names to the list. None is selected."""
+        wanted = []
+        for c in request.channels:
+            try:
+                wanted.append((*checked_channel(c.site, c.login), " ".join(c.name.split()) or c.login))
+            except HTTPException:
+                pass  # they were read from a page, so one may be something else
+        conn = connection()
+        try:
+            with conn:
+                before = conn.total_changes
+                conn.executemany("INSERT INTO channels(site, login, name) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", wanted)
+                added = conn.total_changes - before
+            return {**auto.describe(conn, jobs), "added": added}
+        finally:
+            conn.close()
+
+    @app.post("/v1/channels")
+    def add_channel(request: ChannelName):
+        """One by name. The site is asked whether it exists."""
+        site, login = checked_channel(request.site, request.login)
+        try:
+            found = SITES[site].recent(login)
+        except SiteError as e:
+            raise HTTPException(502, str(e).replace(" It is tried again later.", " Try again in a moment.")) from None
+        if found is None:
+            raise HTTPException(404, "There is no channel with this name")
+        conn = connection()
+        try:
+            with conn:
+                conn.execute("INSERT INTO channels(site, login, name) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET name=excluded.name", (site, login, found[0]))
+            return {**auto.describe(conn, jobs), "added": 1}
+        finally:
+            conn.close()
+
+    @app.put("/v1/channels")
+    def select_channel(request: ChannelChange):
+        """Whether new videos of this channel are transcribed automatically."""
+        site, login = checked_channel(request.site, request.login)
+        conn = connection()
+        try:
+            auto.select(conn, jobs, site, login, request.on)
+            if request.on:
+                looking.wake.set()
+            return auto.describe(conn, jobs)
+        finally:
+            conn.close()
+
+    @app.delete("/v1/channels/{site}/{login}")
+    def forget_channel(site: str, login: str):
+        """Its transcripts stay."""
+        site, login = checked_channel(site, login)
+        conn = connection()
+        try:
+            auto.select(conn, jobs, site, login, False)
+            with conn:
+                conn.execute("DELETE FROM channels WHERE site=? AND login=?", (site, login))
+            return auto.describe(conn, jobs)
+        finally:
+            conn.close()
 
     @app.get("/v1/channels/{site}/{login}")
     def channel(site: str, login: str):
@@ -177,12 +294,13 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
 
     @app.get("/v1/videos")
     def library():
-        """Every video, the newest first."""
+        """Every video, the last one added first. Without the automatic ones that have not been started."""
         conn = connection()
         try:
-            return [{"site": v["site"], "id": v["site_id"], "title": v["title"], "channel": v["channel"], "state": v["state"],
-                     "live": bool(v["live"]), "duration": v["duration_s"], "percent": db.coverage(conn, v)["percent"]}
-                    for v in conn.execute("SELECT * FROM videos ORDER BY id DESC").fetchall()]
+            return [{"site": v["site"], "id": v["site_id"], "title": v["title"], "channel": v["channel"], "state": visible_state(v),
+                     "live": bool(v["live"]), "duration": v["duration_s"], "percent": percent}
+                    for v in conn.execute("SELECT * FROM videos ORDER BY id DESC").fetchall()
+                    for percent in [db.coverage(conn, v)["percent"]] if percent or visible_state(v) != "waiting"]
         finally:
             conn.close()
 
@@ -238,8 +356,10 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         try:
             video = db.find_video(conn, site, video_id)
             chat.cancel(site, video_id)
-            if video and not jobs.cancel(conn, site, video_id):
+            waited = (site, video_id) in jobs.later
+            if video and (not jobs.cancel(conn, site, video_id) or waited):
                 remove(conn, video)
+                db.never_again(conn, site, video_id)
             return describe(conn, jobs, chat, site, video_id)
         finally:
             conn.close()
@@ -266,6 +386,18 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
                 raise HTTPException(409, "This video has not been transcribed yet")
             chat.want(conn, video)  # also for videos from before we used chat
             return search(conn, video, request.query, config.load(), jobs.embedder())
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        finally:
+            conn.close()
+
+    @app.post("/v1/search/all")
+    def find_everywhere(request: SearchAllRequest):
+        """In all videos, or those of some channels and dates. Words only: quick, and without AI."""
+        conn = connection()
+        try:
+            return search_all(conn, request.query, [(c.site, c.channel) for c in request.channels], request.since, request.until,
+                              config.load(), jobs.embedder())
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         finally:
@@ -394,6 +526,7 @@ def main():
         server.should_exit = True
 
     app = create_app(jobs, get_token(), stop)
+    app.state.last_used -= IDLE_EXIT - UNUSED_EXIT
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_config=None, access_log=False))
 
     def exit_when_idle():

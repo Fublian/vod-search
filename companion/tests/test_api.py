@@ -166,7 +166,7 @@ def test_graphics_card_is_free_when_done(client, fake):
             break
         time.sleep(0.02)
     status.pop("gpu_total_gb")  # of this PC
-    assert status == {"gpu_in_use": False, "used_for": None, "gpu_gb": 0, "active": [], "queued": 0, "at_once": 1}
+    assert status == {"gpu_in_use": False, "used_for": None, "gpu_gb": 0, "active": [], "automatic": 0, "queued": 0, "at_once": 1}
     assert fake.closed
 
 
@@ -228,3 +228,50 @@ def test_library(client, conn, fake):
     assert [v["id"] for v in videos] == ["2", "1"]
     assert videos[0] == {"site": "twitch", "id": "2", "title": "Title 2", "channel": "Channel", "state": "ready", "live": False,
                          "duration": 1500, "percent": 100}
+
+
+# ---------- channels and searching everywhere ----------
+
+def test_channels(client, monkeypatch):
+    monkeypatch.setattr(SITES["twitch"], "recent", lambda login: ("Lirik", []) if login == "lirik" else None)
+    monkeypatch.setattr(SITES["youtube"], "recent", lambda login: ("Some One", []))
+    many = {"channels": [{"site": "twitch", "login": "Shroud", "name": "shroud"}, {"site": "youtube", "login": "@Some.One", "name": "Some  One"}]}
+    assert client.post("/v1/channels/import", json=many).json()["added"] == 2
+    assert client.post("/v1/channels/import", json=many).json()["added"] == 0
+    found = client.post("/v1/channels", json={"site": "twitch", "login": "LIRIK"}).json()
+    assert [(c["login"], c["name"], c["auto"]) for c in found["channels"]] == [
+        ("lirik", "Lirik", False), ("shroud", "shroud", False), ("@some.one", "Some One", False)]  # none is selected
+    assert client.post("/v1/channels", json={"site": "twitch", "login": "nobody"}).status_code == 404
+    for site, login in (("twitch", "a/../b"), ("evil", "a"), ("youtube", "noat"), ("kick", "a.b")):
+        assert client.post("/v1/channels", json={"site": site, "login": login}).status_code == 400
+    on = client.put("/v1/channels", json={"site": "twitch", "login": "lirik", "on": True}).json()
+    assert [c["login"] for c in on["channels"] if c["auto"]] == ["lirik"]
+    left = client.delete("/v1/channels/youtube/%40some.one").json()
+    assert [c["login"] for c in left["channels"]] == ["lirik", "shroud"]
+
+
+def test_a_waiting_video_is_not_in_the_list_and_can_be_deleted(client, conn, monkeypatch):
+    from app import presence
+    from app.sites.base import Recent
+    monkeypatch.setattr(presence, "may_use_card", lambda settings: False)
+    monkeypatch.setattr(SITES["twitch"], "recent", lambda login: ("Lirik", [Recent("77", "New", time.time() - 60, 5000)]))
+    client.post("/v1/channels", json={"site": "twitch", "login": "lirik"})
+    client.put("/v1/channels", json={"site": "twitch", "login": "lirik", "on": True})
+    for _ in range(300):
+        if (v := client.get("/v1/videos/twitch/77").json())["state"] == "waiting":
+            break
+        time.sleep(0.01)
+    assert v["state"] == "waiting" and v["auto"] and client.get("/v1/videos").json() == []
+    assert client.get("/v1/channels").json()["waiting"] == 1
+    assert client.delete("/v1/videos/twitch/77").json()["state"] == "not_indexed"
+    client.put("/v1/channels", json={"site": "twitch", "login": "lirik", "on": True})  # looks again
+    time.sleep(0.2)
+    assert client.get("/v1/videos/twitch/77").json()["state"] == "not_indexed"
+
+
+def test_search_everywhere(client, video):
+    video(spoken(10, "the new patch is bad"))
+    found = client.post("/v1/search/all", json={"query": "patch"}).json()
+    assert found["videos"][0]["id"] == "1" and found["videos"][0]["results"][0]["quotes"]
+    assert client.post("/v1/search/all", json={"query": "?!"}).status_code == 400
+    assert client.post("/v1/search/all", json={"query": "patch", "channels": [{"site": "twitch", "channel": "Nobody"}]}).json()["searched"] == 0

@@ -2,14 +2,14 @@ import io
 import json
 import re
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import av
 import httpx
 import yt_dlp
 
 from .. import db
-from .base import Metadata, Quiet, Site, SiteError, fetch, fetch_all, save_part
+from .base import Metadata, Quiet, Recent, Site, SiteError, fetch, fetch_all, save_part
 
 ID = re.compile(r"[A-Za-z0-9_-]{11}")
 AUDIO = {".webm", ".m4a", ".mp4", ".opus", ".ogg", ".mp3"}
@@ -73,6 +73,7 @@ def piece_times(piece: bytes) -> tuple[float, float]:
 
 class YouTube(Site):
     name = "youtube"
+    logins = r"@[\w.·-]{1,60}|UC[A-Za-z0-9_-]{22}"
 
     def valid_id(self, text):
         return ID.fullmatch(text) is not None
@@ -174,6 +175,31 @@ class YouTube(Site):
             until = b
             whole += 1
         return save_part(folder, pieces[:whole]), begins
+
+    def recent(self, login):
+        """Both its videos and its finished streams. YouTube only gives rough dates here, about a day off."""
+        base = f"https://www.youtube.com/{'channel/' if login.startswith('UC') else ''}{quote(login)}"
+        options = {"quiet": True, "logger": Quiet(), "extract_flat": True, "playlist_items": "1-15",
+                   "extractor_args": {"youtubetab": {"approximate_date": [""]}}}
+        name, found, problems = "", {}, []
+        for tab in ("videos", "streams"):
+            try:
+                with yt_dlp.YoutubeDL(options) as ydl:
+                    info = ydl.extract_info(f"{base}/{tab}", download=False)
+            except yt_dlp.utils.YoutubeDLError as e:
+                problems.append(str(e))
+                continue
+            name = name or info.get("channel") or info.get("uploader") or ""
+            for v in info.get("entries") or []:
+                if (v and self.valid_id(v.get("id") or "") and v.get("timestamp") and v.get("duration")
+                        and v.get("live_status") in (None, "was_live", "not_live") and v.get("availability") in (None, "public")):
+                    found[v["id"]] = Recent(v["id"], v.get("title") or v["id"], v["timestamp"], v["duration"])
+        if len(problems) == 2:  # a channel without streams or without videos misses one of the two
+            if any("404" in p for p in problems):
+                return None
+            if not all("does not have a" in p for p in problems):
+                raise SiteError("YouTube did not answer. It is tried again later.")
+        return name or login, list(found.values())
 
     def chat_command(self, video_id, target):
         """Only of streams that are over: the chat of a live stream would run until it ends. Other videos have none."""

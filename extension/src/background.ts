@@ -1,9 +1,11 @@
 /** Shows progress on the icon and a notification at the end, also when the panel is closed. */
-import { HOST, isWorking, peekVideo, stillOpen, stopKeepingUp, type Video, type VideoKey } from "./api.js";
+import { HOST, isWorking, launch, peekStatus, peekVideo, stillOpen, stopKeepingUp, type Video, type VideoKey } from "./api.js";
 import { link, parseChannel, parseUrl } from "./sites.js";
 
 const ALARM = "status"; // wakes this script if Chrome put it to sleep
 const LIVE_ALARM = "live";
+const AUTO_ALARM = "auto";
+const LOOK_EVERY = 30 * 60_000; // for new videos, when the companion is not running
 const EVERY = 5000;
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -69,7 +71,7 @@ async function check() {
   if (!reply) return; // try again at the next alarm
   const videos = reply.videos;
   for (const v of videos) {
-    if (v.keep_up) continue; // or there would be one every few minutes
+    if (v.keep_up || v.auto) continue; // or there would be one every few minutes, or for things nobody waits for
     const name = v.title ?? `Video ${v.id}`;
     if (v.state === "ready" || v.state === "live") notify(`${v.site}/${v.id}`, "Ready to search", name);
     if (v.state === "failed") notify(`${v.site}/${v.id}`, "Transcription failed", `${name}\n${v.error ?? ""}`);
@@ -124,16 +126,38 @@ async function checkFollowed() {
   }
 }
 
+// ---------- channels whose new videos are transcribed automatically ----------
+// The companion does the work. This starts it now and then, and shows on the icon that it is busy.
+
+async function checkAuto() {
+  if (!(await chrome.storage.local.get("auto")).auto) return void await chrome.alarms.clear(AUTO_ALARM);
+  const status = await peekStatus().catch(() => null);
+  if (status) {
+    for (const key of status.active) await watch(key);
+    if (status.active.length) await checkSoon();
+    return;
+  }
+  const { closed, looked = 0 } = await chrome.storage.session.get(["closed", "looked"]) as { closed?: boolean; looked?: number };
+  if (closed || Date.now() - looked < LOOK_EVERY) return; // closed: by the user, so not started again behind their back
+  await chrome.storage.session.set({ looked: Date.now() });
+  await launch();
+}
+
+async function planAuto() {
+  if ((await chrome.storage.local.get("auto")).auto && !(await chrome.alarms.get(AUTO_ALARM))) await chrome.alarms.create(AUTO_ALARM, { periodInMinutes: 1 });
+}
+void planAuto();
+
+async function watch({ site, id }: VideoKey) {
+  const keys = await watched();
+  if (!keys.some((k) => same(k, { site, id }))) await chrome.storage.local.set({ watched: [...keys, { site, id }] });
+  if (!(await chrome.alarms.get(ALARM))) await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
+}
+
 chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey; login?: string | null; on?: boolean }, _sender, reply) => {
   (async () => {
-    if (message.type === "watch" && message.key) {
-      const { site, id } = message.key;
-      const keys = await watched();
-      if (!keys.some((k) => same(k, { site, id }))) {
-        await chrome.storage.local.set({ watched: [...keys, { site, id }] });
-      }
-      if (!(await chrome.alarms.get(ALARM))) await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
-    }
+    if (message.type === "watch" && message.key) await watch(message.key);
+    if (message.type === "auto") await planAuto();
     if (message.type === "opened" && !(await watched()).length) await restBadge();
     if (message.type === "keep up" && message.key) {
       await setFollowed([...(await followed()).filter((f) => !same(f, message.key!)),
@@ -150,6 +174,7 @@ chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey; l
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) void checkSoon();
   if (alarm.name === LIVE_ALARM) void checkFollowed();
+  if (alarm.name === AUTO_ALARM) void checkAuto().catch((e) => console.warn("Could not look for new videos", e));
 });
 
 chrome.notifications.onClicked.addListener((id) => {

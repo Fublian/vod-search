@@ -58,8 +58,18 @@ class Metadata:
     captions: dict | None = None               # what get_transcript needs, if the site has captions
 
 
+@dataclass
+class Recent:
+    """A video in the list of a channel."""
+    id: str
+    title: str
+    published: float  # Unix time
+    duration: float   # seconds
+
+
 class Site:
     name: str
+    logins: str  # pattern of the names of channels
 
     def valid_id(self, text: str) -> bool:
         raise NotImplementedError
@@ -91,6 +101,16 @@ class Site:
     def live_vod(self, login: str) -> tuple[bool, str | None]:
         """Whether this channel is live, and the VOD that is being made of it, if the streamer keeps those."""
         raise NotImplementedError
+
+    def recent(self, login: str) -> tuple[str, list[Recent]] | None:
+        """The name of a channel and its newest finished videos that everybody can watch. None if there is no such channel."""
+        raise NotImplementedError
+
+    own_chat = False  # get_chat works
+
+    def get_chat(self, video_id: str, progress, stopped) -> list | None:
+        """(name, text, seconds, user) of each message, for a site without a program for it. stopped() says when to give up."""
+        return None
 
     def chat_command(self, video_id: str, target: Path) -> list[str] | None:
         """Arguments for the program that saves the chat (see chat.py), or None if this site has no chat we can get."""

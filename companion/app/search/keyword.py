@@ -14,6 +14,7 @@ class Hit:
     segment: int
     start: float
     close: bool = False  # a close spelling, not the word itself
+    video: int = 0
 
 
 def terms(query) -> list[str]:
@@ -31,15 +32,16 @@ def word_time(row, offset) -> float:
     return row["start_s"]
 
 
-def find_words(conn, video_id, query_terms) -> list[Hit]:
+def find_words(conn, videos, query_terms) -> list[Hit]:
+    """videos: the number of a video, or a JSON list of them."""
     hits = []
     for number, term in enumerate(query_terms):
         rows = conn.execute(
-            "SELECT s.id, s.start_s, s.words, highlight(segments_fts, 0, char(1), char(2)) AS marked "
+            "SELECT s.id, s.video_id, s.start_s, s.words, highlight(segments_fts, 0, char(1), char(2)) AS marked "
             "FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid "
-            "WHERE segments_fts MATCH ? AND s.video_id = ?", (f'"{term}"', video_id))
+            "WHERE segments_fts MATCH ? AND s.video_id IN (SELECT value FROM json_each(?))", (f'"{term}"', videos))
         for row in rows:
             clean = row["marked"].replace("\2", "")
             for i, part in enumerate(re.finditer("\1", clean)):
-                hits.append(Hit(number, row["id"], word_time(row, part.start() - i)))
+                hits.append(Hit(number, row["id"], word_time(row, part.start() - i), video=row["video_id"]))
     return hits

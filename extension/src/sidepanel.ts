@@ -1,7 +1,10 @@
 import * as api from "./api.js";
-import type { AI, Result, SearchResponse, Status, Video, VideoKey } from "./api.js";
+import type { AI, SearchResponse, Status, Video, VideoKey } from "./api.js";
 import { inUse, onChange, updateAI } from "./ai.js";
+import { card } from "./card.js";
+import { showChannels, updateChannels } from "./channels.js";
 import { $, clock, element, message } from "./dom.js";
+import { onGo } from "./everywhere.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
@@ -41,11 +44,28 @@ function openTab(name: Tab) {
     void updateSettings();
     void updateAI();
   }
-  if (name === "home") void showLibrary();
+  if (name === "home") openPart(part);
   if (name === "transcript") {
     transcript.scrollToCurrent();
     void loadTranscript();
   }
+}
+
+// The three parts of the Videos tab.
+const PARTS = ["videos", "all", "channels"] as const;
+let part: (typeof PARTS)[number] = "videos";
+
+function openPart(name: typeof part) {
+  part = name;
+  for (const p of PARTS) $(`part-${p}`).hidden = p !== name;
+  if (name === "channels") void showChannels();
+  else void showLibrary();
+}
+for (const input of document.querySelectorAll<HTMLInputElement>("input[name=part]")) {
+  input.onchange = () => {
+    openPart(input.value as typeof part);
+    $("home-view").scrollTop = 0;
+  };
 }
 
 /** Without a video there is nothing to search: show what can be opened instead. Settings stay. */
@@ -57,12 +77,19 @@ function showHome(url: string | undefined, on: boolean) {
   $("home-title").textContent = site ? `Open a video on ${site}` : "This page has no video to search";
   $("home-text").textContent = site ? "Choose a video or a live stream, and it appears here." : "VOD Search works on these sites:";
   if (on && tab !== "settings" && tab !== "home") previous = tab;
-  openTab(tab === "settings" ? tab : on ? "home" : tab === "home" ? previous : tab);
+  const stay = tab === "settings" || tab === "home" && part !== "videos"; // going through results in all videos, for example
+  openTab(stay ? tab : on ? "home" : tab === "home" ? previous : tab);
 }
 
 onOpen((item) => {
   if (!isCurrent(item)) return false;
   openTab("search");
+  return true;
+});
+
+onGo((key, seconds) => {
+  if (!isCurrent(key)) return false;
+  void goTo(key, seconds);
   return true;
 });
 
@@ -184,6 +211,7 @@ function showInfo(next: Video) {
   const about = [next.channel, c?.duration_seconds && !live ? clock(c.duration_seconds) : ""].filter(Boolean).join(", ");
   const percent = c?.percent ?? 0;
   const states: Record<api.State, string> = {
+    waiting: `${percent ? `${percent}% transcribed. ` : ""}A new video of a channel you switched on. It is transcribed while you are away`,
     not_indexed: next.site === "youtube"
       ? "Not transcribed yet. This takes seconds if the video has captions, otherwise about a minute per hour."
       : "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
@@ -217,7 +245,7 @@ function show(next: Video) {
   showControls(next);
   clearTimeout(poll);
   const chatBusy = next.chat?.state === "downloading" || next.chat?.state === "waiting";
-  if (working || chatBusy || next.keep_up) poll = setTimeout(() => void refresh(), working ? 1000 : 3000);
+  if (working || chatBusy || next.keep_up || next.state === "waiting") poll = setTimeout(() => void refresh(), working ? 1000 : 3000);
   $("chat-note").textContent = !hasText(next) ? "" : next.chat?.state === "failed" ? "The chat could not be downloaded, so it is not used as a hint."
     : chatBusy ? `Downloading the chat as an extra hint${next.chat!.progress ? `, ${Math.round(next.chat!.progress * 100)}%` : ""}.` : "";
   const chatArrived = old?.chat && old.chat.state !== "ready" && next.chat?.state === "ready";
@@ -260,13 +288,13 @@ function showControls(v: Video | null) {
   if (!v) return;
   action.className = working ? "" : "primary";
   action.textContent = working ? "Stop"
-    : v.state === "not_indexed" ? transcribeLabel() : v.state === "cancelled" ? "Continue" : v.state === "live" ? "Get the newest part" : "Try again";
+    : v.state === "not_indexed" ? transcribeLabel() : v.state === "waiting" ? "Transcribe now" : v.state === "cancelled" ? "Continue" : v.state === "live" ? "Get the newest part" : "Try again";
   action.onclick = () => void run(action, working ? stop : transcribe);
 }
 
 /** Others that are being transcribed do not stop when you look at another tab. This one then waits for its turn. */
 let status: Status | null = null;
-const transcribeLabel = () => (status && status.active.length + status.queued >= status.at_once ? "Add to the queue" : "Transcribe");
+const transcribeLabel = () => (status && status.active.length - status.automatic + status.queued >= status.at_once ? "Add to the queue" : "Transcribe");
 
 $("keep-up").querySelector("input")!.onchange = (event) => {
   const box = event.target as HTMLInputElement, key = current, login = channel;
@@ -484,6 +512,7 @@ async function searchAgain() {
 
 function showResults(key: VideoKey, found: SearchResponse, query: string) {
   const { percent, muted_seconds } = found.coverage;
+  const place = (r: SearchResponse["results"][number]) => card(key, r, (seconds) => void goTo(key, seconds));
   const places = `${found.results.length} place${found.results.length === 1 ? "" : "s"}`;
   $("outcome").textContent = {
     found: `Yes: ${places}`,
@@ -492,8 +521,8 @@ function showResults(key: VideoKey, found: SearchResponse, query: string) {
     not_found: found.ai && !found.whole ? `The AI found nothing in the most likely parts`
       : `No match in the ${percent}% that has been transcribed`,
   }[found.outcome];
-  $("results").replaceChildren(...found.results.map((r) => card(key, r)));
-  $("related-list").replaceChildren(...found.related.map((r) => card(key, r)));
+  $("results").replaceChildren(...found.results.map(place));
+  $("related-list").replaceChildren(...found.related.map(place));
   $("related").hidden = found.related.length === 0;
   const muted = muted_seconds >= 1
     ? ` ${muted_seconds < 60 ? "Less than 1" : Math.round(muted_seconds / 60)} min was muted by Twitch.` : "";
@@ -503,12 +532,12 @@ function showResults(key: VideoKey, found: SearchResponse, query: string) {
   $("chat-only").hidden = found.chat_only.length === 0;
   $<HTMLDetailsElement>("chat-only").open = found.outcome === "chat_only";
   $("chat-only").querySelector("summary")!.textContent = `Only in chat (${found.chat_only.length})`;
-  $("chat-only-list").replaceChildren(...found.chat_only.map((r) => card(key, r)));
+  $("chat-only-list").replaceChildren(...found.chat_only.map(place));
   if (video?.chat?.state === "none") void refresh(); // this search may have started its download
   const leftOut = found.left_out ?? [];
   $("left-out").hidden = leftOut.length === 0;
   $("left-out").querySelector("summary")!.textContent = `Also said here (${leftOut.length})`;
-  $("left-out-list").replaceChildren(...leftOut.map((r) => card(key, r)));
+  $("left-out-list").replaceChildren(...leftOut.map(place));
   $("whole").hidden = !found.ai || found.whole === true;
   const tokens = Math.max(1, Math.round((found.words ?? 0) * 1.5 / 1000));
   $("whole-note").textContent = "Slower, but reads everything. " + (ai && inUse(ai).private
@@ -517,26 +546,6 @@ function showResults(key: VideoKey, found: SearchResponse, query: string) {
     clearResults();
     void runSearch(key, query, true);
   };
-}
-
-function card(key: VideoKey, r: Result): HTMLElement {
-  const early = r.start - r.seek_to;
-  const box = element("div", "result");
-  const jump = element("button", "jump");
-  const tag = { ai: r.confidence === "possible" ? "less sure" : "", word: "", close_spelling: "close spelling", related: "", chat: `${r.viewers} viewers` }[r.match];
-  jump.append(element("span", "", `${clock(r.start)} - ${clock(r.end)}`), element("span", "tag", tag));
-  jump.title = "Jump there";
-  jump.onclick = () => void goTo(key, r.seek_to);
-  box.append(jump);
-  if (r.summary) box.append(element("p", "summary", r.summary));
-  for (const q of r.quotes) {
-    const quote = element("button", "quote");
-    quote.append(element("time", "", clock(q.start)), q.text);
-    quote.title = "Jump there";
-    quote.onclick = () => void goTo(key, Math.max(0, q.start - early));
-    box.append(quote);
-  }
-  return box;
 }
 
 async function goTo(key: VideoKey, seconds: number) {
@@ -653,7 +662,8 @@ async function showStatus() {
   const active = status?.active ?? [];
   for (const key of active) if (!watching.has(name(key))) void tellBackground({ type: "watch", key });
   watching = new Set(active.map(name));
-  if (tab === "home" && status && (active.length || status.queued)) void updateLibrary();
+  if (tab === "home" && status && part !== "channels" && (active.length || status.queued)) void updateLibrary();
+  if (tab === "home" && status && part === "channels") void updateChannels();
   if (video?.state === "not_indexed") $("action").textContent = transcribeLabel();
 }
 
@@ -663,7 +673,7 @@ function describe(status: Status | null): string {
     const { gpu_gb: used, gpu_total_gb: total } = status;
     const amount = !used ? "in use" : total ? `${used.toFixed(1)} of ${total.toFixed(0)} GB in use (${Math.round(100 * used / total)}%)` : `${used.toFixed(1)} GB in use`;
     const other = status.active.length > 0 && !status.active.some((key) => isCurrent(key));
-    return `Graphics card: ${amount}, ${status.used_for === "ai" ? "AI search" : other ? "transcribing another video" : "transcribing"}`;
+    return `Graphics card: ${amount}, ${status.used_for === "ai" ? "AI search" : status.automatic ? "automatic transcribing" : other ? "transcribing another video" : "transcribing"}`;
   }
   if (status.active.length) return "Graphics card: not used yet, downloading";
   return "Graphics card: not used by VOD Search";
@@ -678,6 +688,7 @@ $("stop-program").onclick = () => void run($<HTMLButtonElement>("stop-program"),
   clearTimeout(poll);
   programStopped = true;
   await api.stopCompanion();
+  await chrome.storage.session.set({ closed: true }); // so automatic transcribing does not start it again
   showProblem("The background program is closed.", "Start it again");
 });
 $("test-notification").onclick = () => void tellBackground({ type: "test" });

@@ -20,7 +20,8 @@ def setting(default, group, label, help, choices=None, low=None, high=None):
 
 
 # In this order in the panel. A setting for one site belongs in the section of that site.
-TRANSCRIBING, RESULTS, LIVE, YOUTUBE = "Transcribing", "Search results", "Live streams", "YouTube"
+TRANSCRIBING, RESULTS, LIVE, AUTO, YOUTUBE = "Transcribing", "Search results", "Live streams", "Automatic transcribing", "YouTube"
+AWAY, ANY_TIME = "when I am away", "any time"
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,10 @@ class Settings:
                                "The chat of Twitch VODs and finished YouTube streams is downloaded in the background")
     live_minutes: int = setting(5, LIVE, "Update every (minutes)", "For live streams where Keep up is switched on", choices=(2, 5, 10, 15, 30))
     live_hours: int = setting(6, LIVE, "Stop after (hours)", "Keep up then switches off, also if the stream goes on", low=1, high=24)
+    auto_when: str = setting(AWAY, AUTO, "Use the graphics card", "For new videos of the channels you selected. Away means: no mouse or keyboard, "
+                             "and no full-screen game or video", choices=(AWAY, ANY_TIME))
+    auto_away_minutes: int = setting(10, AUTO, "Away after (minutes)", "It stops within seconds when you are back, and goes on later", low=2, high=120)
+    auto_days: int = setting(7, AUTO, "How far back (days)", "Older videos of these channels are left alone", choices=(1, 3, 7, 14, 30))
     youtube_captions: bool = setting(True, YOUTUBE, "Use captions", "Ready in seconds, without the graphics card. "
                                      "Whisper is used when a video has none")
 

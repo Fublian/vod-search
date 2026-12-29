@@ -1,8 +1,8 @@
 /** The list of transcribed videos. It is remembered, so showing it does not start the companion. */
 import * as api from "./api.js";
 import type { Item } from "./api.js";
-import { $, clock, element, message } from "./dom.js";
-import { link, parseUrl } from "./sites.js";
+import { $, clock, element, message, picture } from "./dom.js";
+import { openVideo } from "./sites.js";
 
 const list = $("library-list");
 let openHere: (item: Item) => boolean = () => false;
@@ -32,27 +32,36 @@ function draw(items: Item[]) {
   if (now === shown) return;
   shown = now;
   list.replaceChildren(...items.map(row));
+  filter();
+  changed(items);
 }
 
-function picture(id: string, className = ""): SVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("class", className);
-  svg.setAttribute("aria-hidden", "true");
-  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", `#${id}`);
-  svg.append(use);
-  return svg;
+let changed: (items: Item[]) => void = () => {};
+/** Called with every new version of the list. */
+export const onLibrary = (handler: typeof changed) => { changed = handler; };
+
+const box = $<HTMLInputElement>("library-filter");
+box.oninput = filter;
+function filter() {
+  const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
+  let left = 0;
+  for (const line of list.children as HTMLCollectionOf<HTMLElement>) {
+    line.hidden = !words.every((w) => line.dataset.text!.includes(w));
+    if (!line.hidden) left++;
+  }
+  $("library-none").hidden = left > 0;
 }
 
 function about(item: Item): string {
   const working = api.isWorking(item.state);
-  const state = working ? (item.state === "queued" ? "in the queue" : `${item.percent}%`)
+  const state = item.state === "waiting" ? `${item.percent}%, goes on when you are away` : working ? (item.state === "queued" ? "in the queue" : `${item.percent}%`)
     : item.state === "failed" ? "failed" : item.state === "cancelled" ? `stopped at ${item.percent}%` : item.live ? "live" : "";
   return [item.channel, item.duration && !item.live ? clock(item.duration) : "", state].filter(Boolean).join(", ");
 }
 
 function row(item: Item): HTMLElement {
   const box = element("div", "video");
+  box.dataset.text = `${item.title ?? ""} ${item.channel ?? ""} ${item.site}`.toLowerCase();
   const open = element("button", "open");
   const text = element("span");
   const title = item.title ?? `Video ${item.id}`;
@@ -62,7 +71,7 @@ function row(item: Item): HTMLElement {
   open.onclick = () => void show(item);
   box.append(open);
   if (api.isWorking(item.state)) return box;
-  const remove = element("button", "delete");
+  const remove = element("button", "small-button delete");
   remove.append(picture("bin"));
   remove.title = "Delete transcript";
   remove.setAttribute("aria-label", `Delete the transcript of ${title}`);
@@ -82,15 +91,6 @@ function row(item: Item): HTMLElement {
   return box;
 }
 
-/** Goes to the tab that has it open, or opens a new one. */
 async function show(item: Item) {
-  if (openHere(item)) return;
-  const tabs = await chrome.tabs.query({});
-  const open = tabs.find((t) => {
-    const key = parseUrl(t.url);
-    return key?.site === item.site && key.id === item.id;
-  });
-  if (open?.id === undefined) return void chrome.tabs.create({ url: link(item) });
-  await chrome.tabs.update(open.id, { active: true });
-  await chrome.windows.update(open.windowId, { focused: true });
+  if (!openHere(item)) await openVideo(item);
 }

@@ -130,3 +130,29 @@ def test_youtube_chat_must_fit_the_video(conn, monkeypatch, last, saved):
     row = conn.execute("SELECT messages FROM chat_status").fetchone()
     assert (row and row["messages"]) == saved
     assert not list((config.data_dir() / "chat").glob("*.json"))
+
+
+def test_kick_chat(monkeypatch):
+    """Blocks of five seconds, counted from the exact start of the recording."""
+    from app.sites import kick
+    playlist = "#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:2026-12-28T16:00:17.500Z\n#EXTINF:12.0,\n0.ts\n#EXTINF:12.0,\n1.ts\n#EXT-X-ENDLIST\n"
+    asked = []
+
+    def ask(ydl, address):
+        start = address.partition("start_time=")[2]
+        asked.append(start[14:19])
+        message = {"id": start, "content": f"look [emote:12:LUL] at {start[17:19]}", "created_at": start.replace(".000Z", "Z"), "sender": {"id": 5, "username": "someone"}}
+        if start[17:19] == "25":
+            raise ValueError
+        return {"data": {"messages": [message, {"id": "bot", "content": "hi", "created_at": message["created_at"], "sender": {"id": 6, "username": "BotRix"}}, {}]}}
+    monkeypatch.setattr(kick, "ask", ask)
+    monkeypatch.setattr(kick.time, "sleep", lambda s: None)
+    site = kick.Kick()
+    monkeypatch.setattr(site, "_open", lambda video_id: ({"url": "https://x/p.m3u8", "channel_id": "9", "timestamp": 0}, playlist))
+    key = "name.01a2b92f-fe60-71f0-b530-fa732e241249"
+    done = []
+    found = chat.read_own(site.get_chat(key, done.append, lambda: False))
+    assert [(text, at) for text, at, _ in found if text != "hi"] == [("look at 20", 2.5), ("look at 30", 12.5), ("look at 35", 17.5), ("look at 40", 22.5)]
+    assert done[-1] == 1 and asked.count("00:25") == 3
+    with pytest.raises(RuntimeError):
+        site.get_chat(key, done.append, lambda: True)

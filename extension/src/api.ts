@@ -9,13 +9,14 @@ export interface Coverage {
 }
 
 export type State =
-  "not_indexed" | "queued" | "downloading" | "transcribing" | "ready" | "live" | "failed" | "cancelled";
+  "not_indexed" | "waiting" | "queued" | "downloading" | "transcribing" | "ready" | "live" | "failed" | "cancelled";
 
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
   source?: string | null; // "whisper:turbo", "youtube:auto" or "youtube:captions"
   progress?: number; left?: number | null; // seconds until this state is done, once that is known
   ahead?: number; // videos that are done before this one
+  auto?: boolean; // it was added because its channel is selected
   live?: boolean; keep_up?: boolean; next_update?: number | null; // seconds
   coverage?: Coverage; until?: number; // seconds transcribed so far
   said_at?: number | null; // live: the clock time (Unix) of that moment
@@ -63,13 +64,13 @@ export interface Line { start: number; end: number; text: string }
 export interface Transcript { lines: Line[]; muted: [number, number][]; last: number; transcribed_until: number }
 
 export interface Status { gpu_in_use: boolean; used_for: "ai" | "transcribing" | null; gpu_gb: number | null; gpu_total_gb: number | null;
-  active: VideoKey[]; queued: number; at_once: number }
+  active: VideoKey[]; automatic: number; queued: number; at_once: number }
 
 interface Connection { port: number; token: string }
 
 let connection: Promise<Connection> | null = null;
 
-async function launch(): Promise<Connection> {
+export async function launch(): Promise<Connection> {
   let reply;
   try {
     reply = await chrome.runtime.sendNativeMessage(HOST, { cmd: "start" });
@@ -78,7 +79,7 @@ async function launch(): Promise<Connection> {
   }
   if (!reply?.ok) throw new Error(reply?.error ?? "The companion did not answer");
   const made = { port: reply.port, token: reply.token };
-  await chrome.storage.session.set({ connection: made }); // for the background script
+  await chrome.storage.session.set({ connection: made, closed: false }); // for the background script
   return made;
 }
 
@@ -112,6 +113,16 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
   return data as T;
 }
 
+/** What the search in all videos found in one of them. */
+export interface Found extends VideoKey {
+  title: string | null; channel: string | null; published: number | null; percent: number; exact: boolean; count: number; results: Result[];
+}
+export interface FoundAll { videos: Found[]; searched: number; unfinished: number; undated: number }
+export interface Where { channels: { site: string; channel: string }[]; since: number | null; until: number | null }
+
+export interface Channel { site: string; login: string; name: string; auto: boolean; error: string | null; checked_at: number | null; waiting: number }
+export interface Channels { when_away: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number }
+
 /** One line in the list of videos. */
 export interface Item extends VideoKey { title: string | null; channel: string | null; state: State; live: boolean; duration: number | null; percent: number }
 
@@ -135,6 +146,15 @@ const path = ({ site, id }: VideoKey) => `/v1/videos/${encodeURIComponent(site)}
 
 /** channel: for example "twitch/name" */
 export const getChannel = (channel: string) => call<{ live: boolean; id: string | null }>("GET", `/v1/channels/${channel}`);
+export const searchAll = (query: string, where: Where) => call<FoundAll>("POST", "/v1/search/all", { query, ...where });
+export const peekChannels = () => peek<Channels>("/v1/channels");
+export const addChannel = (site: string, login: string) => call<Channels>("POST", "/v1/channels", { site, login });
+export const importChannels = (channels: { site: string; login: string; name: string }[]) =>
+  call<Channels>("POST", "/v1/channels/import", { channels });
+/** on: transcribe its new videos automatically. */
+export const selectChannel = ({ site, login }: Channel, on: boolean) => call<Channels>("PUT", "/v1/channels", { site, login, on });
+export const forgetChannel = ({ site, login }: Channel) =>
+  call<Channels>("DELETE", `/v1/channels/${encodeURIComponent(site)}/${encodeURIComponent(login)}`);
 export const getLibrary = () => call<Item[]>("GET", "/v1/videos");
 export const peekLibrary = () => peek<Item[]>("/v1/videos");
 export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));

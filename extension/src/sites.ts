@@ -144,7 +144,26 @@ export async function goBack(tabId: number, seconds: number, length: number): Pr
 export async function openAt(tabId: number, key: VideoKey, seconds: number): Promise<void> {
   const mine = ++opening;
   await chrome.tabs.update(tabId, { url: link(key, seconds) });
-  if (key.site !== "kick") return;
+  if (key.site === "kick") await settle(tabId, key, seconds, mine);
+}
+
+/** Goes to the browser tab that has this video open, or opens a new one. seconds: also jump there. */
+export async function openVideo(key: VideoKey, seconds?: number): Promise<void> {
+  const same = (url?: string) => { const k = parseUrl(url); return k?.site === key.site && k.id === key.id; };
+  const open = (await chrome.tabs.query({})).find((t) => same(t.url));
+  if (open?.id !== undefined) {
+    await chrome.tabs.update(open.id, { active: true });
+    await chrome.windows.update(open.windowId, { focused: true });
+    if (seconds !== undefined) await seek(open.id, key, seconds);
+    return;
+  }
+  const mine = ++opening;
+  const made = await chrome.tabs.create({ url: link(key, seconds) });
+  if (seconds && key.site === "kick" && made.id !== undefined) await settle(made.id, key, seconds, mine);
+}
+
+/** Sets the time in a page that is still loading, until it stays. */
+async function settle(tabId: number, key: VideoKey, seconds: number, mine: number): Promise<void> {
   for (let i = 0, good = 0; i < 60 && good < 3; i++) { // good: the player may still go elsewhere while it starts
     await new Promise((r) => setTimeout(r, 500));
     const now = parseUrl((await chrome.tabs.get(tabId)).url);

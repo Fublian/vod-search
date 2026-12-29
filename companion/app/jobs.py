@@ -4,8 +4,9 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 
-from . import config, db
+from . import config, db, presence
 from .pipeline import Busy, index_video
 from .sites import SITES
 from .transcribe.base import Cancelled
@@ -35,6 +36,8 @@ class Run:
     transcriber: object = None  # exists only while this run uses the graphics card
     transcribing: bool = False  # a part is on the graphics card right now
     state: str = ""
+    auto: bool = False        # nobody asked for it now, so it makes room for everything else
+    yielding: bool = False    # stopped to make room. It goes on later
     marks: list = field(default_factory=list)  # (time, fraction) of the first, second and last progress in this state
 
     def note(self, state, fraction):
@@ -91,6 +94,8 @@ class Jobs:
         self.changed = threading.Condition()
         self.ai_searches = 0     # that use or wait for the graphics card
         self.queue = []          # (site, id), the first one is next
+        self.later = []          # (site, id) of videos that were added automatically
+        self.needs_card = set()  # of those, the ones without captions
         self.active = {}         # (site, id): Run
         self.following = {}      # (site, id): Following
         self.idle = []           # transcribers that wait for the next video in the queue
@@ -103,12 +108,24 @@ class Jobs:
     def start(self):
         """Also continues what was unfinished when the companion last stopped."""
         conn = self._connect()
-        for row in conn.execute("SELECT site, site_id FROM videos "
+        for row in conn.execute("SELECT site, site_id, auto FROM videos "
                                 "WHERE state IN ('queued', 'downloading', 'transcribing') ORDER BY id"):
-            self.queue.append((row["site"], row["site_id"]))
+            (self.later if row["auto"] else self.queue).append((row["site"], row["site_id"]))
         conn.close()
         for thread in self.threads:
             thread.start()
+        threading.Thread(target=self._watch_user, daemon=True).start()
+
+    def _watch_user(self):
+        """When the user is back, automatic work lets go of the graphics card at once. The part it was at is done again later."""
+        while not self.closing:
+            time.sleep(1)
+            with self.changed:
+                runs = [r for r in self.active.values() if r.auto and r.transcriber and not r.yielding]
+                if runs and not presence.may_use_card(config.load()):
+                    for run in runs:
+                        run.yielding = True
+                        self._free(run)
 
     def close(self):
         with self.changed:
@@ -123,7 +140,7 @@ class Jobs:
 
     @property
     def busy(self):
-        return bool(self.active or self.queue or self.following)
+        return bool(self.active or self.queue or self.later or self.following)
 
     @property
     def transcribers(self):
@@ -134,28 +151,71 @@ class Jobs:
     def ahead(self, key) -> int:
         """How many videos are done before this one gets its turn."""
         with self.changed:
-            return self.queue.index(key) + len(self.active) if key in self.queue else 0
+            everything = self.queue + self.later
+            return everything.index(key) + len(self.active) if key in everything else 0
 
     def add(self, conn, site, site_id):
         key = (site, site_id)
         with self.changed:
             run = self.active.get(key)
+            if run and run.auto:  # now the user asks for it
+                run.auto = run.yielding = False
+                db.update_video(conn, db.add_video(conn, site, site_id), auto=0)
             if run and not run.stopping or key in self.queue:
                 return
+            if key in self.later:
+                self.later.remove(key)
             video_id = db.add_video(conn, site, site_id)
             if db.find_video(conn, site, site_id)["state"] == "ready":
                 return
-            db.update_video(conn, video_id, state="queued", error=None)
+            db.update_video(conn, video_id, state="queued", error=None, auto=0)
             self.queue.append(key)
+            self._make_room()
             self.changed.notify_all()
+
+    def add_later(self, conn, site, found, channel):
+        """A new video of a channel that the user selected."""
+        key = (site, found.id)
+        with self.changed:
+            if db.find_video(conn, *key):
+                return
+            published = datetime.fromtimestamp(found.published, timezone.utc).isoformat()
+            db.update_video(conn, db.add_video(conn, *key), auto=1, title=found.title, channel=channel,
+                            duration_s=found.duration, published_at=published)
+            self.later.append(key)
+            self.changed.notify_all()
+
+    def forget_later(self, conn, keys):
+        """Its channel is no longer selected. Only drops what has not been started."""
+        with self.changed:
+            for key in [k for k in self.later if k in keys]:
+                video = db.find_video(conn, *key)
+                if not db.transcribed_until(conn, video["id"]):
+                    self.later.remove(key)
+                    db.remove_video(conn, video["id"])
+
+    def _make_room(self):
+        for run in self.active.values():
+            if run.auto and not run.stopping:
+                run.yielding = True
+
+    def _next_later(self):
+        """The next automatic video that may start now. Those with captions do not need the graphics card."""
+        if not self.later or self.queue or self.active or self.closing:
+            return None
+        settings = config.load()
+        if presence.may_use_card(settings):
+            return self.later[0]
+        return next((k for k in self.later if k[0] == "youtube" and settings.youtube_captions and k not in self.needs_card), None)
 
     def cancel(self, conn, site, site_id) -> bool:
         """False if there was nothing to cancel."""
         key = (site, site_id)
         with self.changed:
             self.following.pop(key, None)
-            if key in self.queue:
-                self.queue.remove(key)
+            waiting = self.queue if key in self.queue else self.later
+            if key in waiting:
+                waiting.remove(key)
                 db.update_video(conn, db.find_video(conn, site, site_id)["id"], state="cancelled")
                 return True
             run = self.active.get(key)
@@ -194,7 +254,7 @@ class Jobs:
             if now > f.ends or now - f.seen > SIGN_OF_LIFE:
                 log.info("No longer keeping up with %s %s", *key)
                 del self.following[key]
-            elif now >= f.due and key not in self.active and key not in self.queue:
+            elif now >= f.due and key not in self.active and key not in self.queue and key not in self.later:
                 self.add(conn, *key)
 
     def _updated(self, conn, key, failed):
@@ -220,6 +280,10 @@ class Jobs:
     def _get_transcriber(self, run, settings):
         with self.changed:
             if run.stopping or self.closing:
+                raise Cancelled
+            if run.auto and not presence.may_use_card(settings):
+                self.needs_card.add(run.key)
+                run.yielding = True
                 raise Cancelled
             if run.transcriber is None:
                 run.transcriber = self.idle.pop() if self.idle else make_transcriber(settings)
@@ -263,10 +327,14 @@ class Jobs:
             run = None
             with self.changed:
                 self._keep_up(conn)
-                if not self._may_start():
+                if not self._may_start() and not self._next_later():
                     self.changed.wait(timeout=5)
                 if self._may_start():
                     run = Run(self.queue.pop(0))
+                elif later := self._next_later():
+                    self.later.remove(later)
+                    run = Run(later, auto=True)
+                if run:
                     self.active[run.key] = run
             if run:
                 self._index(conn, run)
@@ -282,7 +350,7 @@ class Jobs:
 
         def progress(state, fraction):
             run.note(state, fraction)
-            if run.stopping or self.closing:
+            if run.stopping or run.yielding or self.closing:
                 raise Cancelled
 
         try:
@@ -290,24 +358,28 @@ class Jobs:
                         self.embedder, progress)
         except Cancelled:
             log.info("Stopped %s %s", site, site_id)
-            if self.closing:  # not the user's choice, so continue it next time
+            if self.closing or run.yielding and not run.stopping:  # not the user's choice, so continue it later
                 db.update_video(conn, db.find_video(conn, site, site_id)["id"], state="queued")
         except Busy:  # the command line version is working; try again shortly
             busy = True
         except Exception:
             failed = True
             log.exception("Failed %s %s", site, site_id)
+        if run.auto:
+            self._automatic_done(conn, run, failed)
         with self.changed:
             if run.transcriber:  # keep it loaded for the next video, if there is one
                 self.idle.append(run.transcriber)
                 run.transcriber = None
             del self.active[run.key]
-            if busy:
+            if run.yielding and not run.stopping:
+                self.later.insert(0, run.key)
+            elif busy:
                 if not run.stopping:
-                    self.queue.insert(0, run.key)
+                    (self.later if run.auto else self.queue).insert(0, run.key)
             else:
                 self._updated(conn, run.key, failed)
-            if self.idle and (not self.queue or self.closing or len(self.idle) + len(self.active) > settings.at_once):
+            if self.idle and (not (self.queue or self._next_later()) or self.closing or len(self.idle) + len(self.active) > settings.at_once):
                 while self.idle:
                     self.idle.pop().close()
                 if not self.active:
@@ -315,3 +387,11 @@ class Jobs:
             self.changed.notify_all()
         if busy:
             time.sleep(5)
+
+    @staticmethod
+    def _automatic_done(conn, run, failed):
+        video = db.find_video(conn, *run.key)
+        if failed and video and not db.transcribed_until(conn, video["id"]):
+            db.remove_video(conn, video["id"])  # nobody asked for it, so no failure in the list. The next check tries again
+        elif video and video["state"] == "ready":
+            db.never_again(conn, *run.key)
