@@ -1,6 +1,6 @@
 /** Shows progress on the icon and a notification at the end, also when the panel is closed. */
 import { HOST, isWorking, peekVideo, type Video, type VideoKey } from "./api.js";
-import { link } from "./twitch.js";
+import { link } from "./sites.js";
 
 const ALARM = "status"; // wakes this script if Chrome put it to sleep
 const EVERY = 5000;
@@ -64,7 +64,7 @@ async function check() {
   if (!reply) return; // try again at the next alarm
   const videos = reply.videos;
   for (const v of videos) {
-    const name = v.title ?? `VOD ${v.id}`;
+    const name = v.title ?? `Video ${v.id}`;
     if (v.state === "ready") notify(`${v.site}/${v.id}`, "Ready to search", name);
     if (v.state === "failed") notify(`${v.site}/${v.id}`, "Transcription failed", `${name}\n${v.error ?? ""}`);
   }
@@ -98,7 +98,7 @@ chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey },
     }
     if (message.type === "opened" && !(await watched()).length) await clearBadge();
     if (message.type === "test") {
-      notify("test", "Notifications work", "You will see one like this when a VOD is ready.");
+      notify("test", "Notifications work", "You will see one like this when a video is ready.");
     }
     await checkSoon();
   })().finally(() => reply(true));
@@ -112,5 +112,5 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.notifications.onClicked.addListener((id) => {
   chrome.notifications.clear(id);
   const [site, videoId] = id.split("/");
-  if (site === "twitch" && videoId) void chrome.tabs.create({ url: link({ site, id: videoId }) });
+  if ((site === "twitch" || site === "youtube") && videoId) void chrome.tabs.create({ url: link({ site, id: videoId }) });
 });

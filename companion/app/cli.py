@@ -20,7 +20,8 @@ def find_site(link):
         site_id = site.parse_url(link)
         if site_id:
             return site, site_id
-    raise SiteError("That is not a Twitch VOD link. It should look like https://www.twitch.tv/videos/1234567890")
+    raise SiteError("That is not a link to a Twitch VOD or YouTube video. It should look like "
+                    "https://www.twitch.tv/videos/1234567890 or https://www.youtube.com/watch?v=abcdefghijk")
 
 
 def show_coverage(c):
@@ -134,7 +135,7 @@ def do_settings(conn, args):
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(errors="replace")
-    parser = argparse.ArgumentParser(prog="vod", description="Find where a subject is talked about in a Twitch VOD")
+    parser = argparse.ArgumentParser(prog="vod", description="Find where a subject is talked about in a Twitch VOD or YouTube video")
     commands = parser.add_subparsers(required=True, metavar="command")
     p = commands.add_parser("index", help="download and transcribe a VOD")
     p.add_argument("link")

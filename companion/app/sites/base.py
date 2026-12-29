@@ -2,6 +2,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+class Quiet:
+    """Keeps yt-dlp from printing."""
+    def debug(self, message): pass
+    info = warning = error = debug
+
+
 class SiteError(Exception):
     """A problem with the video or site, worded for the user."""
 
@@ -13,6 +19,7 @@ class Metadata:
     duration: float
     published_at: str | None = None
     muted: list = field(default_factory=list)  # (start, end) in seconds
+    captions: dict | None = None               # what get_transcript needs, if the site has captions
 
 
 class Site:
@@ -30,6 +37,10 @@ class Site:
 
     def get_metadata(self, video_id: str) -> Metadata:
         raise NotImplementedError
+
+    def get_transcript(self, meta: Metadata, language: str):
+        """(source, segments) if the site has a usable transcript of its own, or None."""
+        return None
 
     def get_audio(self, video_id: str, folder: Path, progress) -> Path:
         """Downloads the audio, or returns it if it is already there. progress(0..1) may be called often."""

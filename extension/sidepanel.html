@@ -22,7 +22,7 @@
   </div>
 
   <main id="search-view" role="tabpanel" aria-labelledby="tab-search">
-    <p id="search-empty" class="note">You can search as soon as the first part of a VOD is transcribed.</p>
+    <p id="search-empty" class="note">You can search as soon as the first part of a video is transcribed.</p>
     <form id="search" hidden>
       <input id="query" type="search" maxlength="200" placeholder="What was talked about?" aria-label="Subject" required>
       <button id="search-button" class="primary">Search</button>
@@ -58,7 +58,7 @@
     <p id="coverage" class="note"></p>
     <p id="chat-note" class="note"></p>
     <div id="whole" hidden>
-      <button id="whole-button">Check the whole VOD with AI</button>
+      <button id="whole-button">Check the whole video with AI</button>
       <p id="whole-note" class="note"></p>
     </div>
   </main>
@@ -88,12 +88,16 @@
     <div id="settings-list"></div>
     <button id="settings-reset">Restore recommended settings</button>
     <h2>Notifications</h2>
-    <p class="note">You get one when a VOD is ready. If the test shows nothing, turn on Google Chrome in Windows Settings, System, Notifications.</p>
+    <p class="note">You get one when a video is ready. If the test shows nothing, turn on Google Chrome in Windows Settings, System, Notifications.</p>
     <button id="test-notification">Send a test notification</button>
     <h2>Background program</h2>
     <p class="note">It does the transcribing and searching. It closes by itself after 30 minutes without use, and starts again when you need it.</p>
     <button id="stop-program">Close it now</button>
-    <h2>This VOD</h2>
+    <h2>This video</h2>
+    <div id="captions" hidden>
+      <p class="note">This transcript comes from YouTube's captions. Whisper may get names right more often, but uses your graphics card for a while.</p>
+      <button id="again">Transcribe with Whisper instead</button>
+    </div>
     <button id="remove" disabled>Delete transcript</button>
   </main>
 

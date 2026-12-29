@@ -27,6 +27,8 @@ class Settings:
     batch_size: int = setting(8, TRANSCRIBING, "Batch size", "Higher is a little faster but uses more graphics memory", choices=(4, 8, 16))
     word_timestamps: bool = setting(True, TRANSCRIBING, "Exact-word jumps", "Jump to the exact word instead of the start of the sentence")
     language: str = setting("en", TRANSCRIBING, "Language", "Language spoken in the videos, or auto", choices=("en", "auto"))
+    youtube_captions: bool = setting(True, TRANSCRIBING, "Use YouTube captions", "Ready in seconds, without the graphics card. "
+                                     "Whisper is used when a video has none")
     keep_audio: bool = setting(False, TRANSCRIBING, "Keep audio", "Keep the downloaded audio after transcribing")
     start_early_seconds: int = setting(10, RESULTS, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
     group_gap_seconds: int = setting(90, RESULTS, "Group matches (seconds)", "Matches closer together than this count as one discussion",

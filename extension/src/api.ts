@@ -13,6 +13,7 @@ export type State =
 
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
+  source?: string | null; // "whisper:turbo", "youtube:auto" or "youtube:captions"
   progress?: number; coverage?: Coverage;
   chat?: { state: "none" | "waiting" | "downloading" | "ready" | "failed"; progress: number };
 }
@@ -123,7 +124,9 @@ async function peek<T>(path: string): Promise<T | null> {
 const path = ({ site, id }: VideoKey) => `/v1/videos/${encodeURIComponent(site)}/${encodeURIComponent(id)}`;
 
 export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));
-export const transcribe = (key: VideoKey) => call<Video>("POST", "/v1/videos", { site: key.site, id: key.id });
+/** again: throw the transcript away and use speech recognition instead of captions. */
+export const transcribe = (key: VideoKey, again = false) =>
+  call<Video>("POST", "/v1/videos", { site: key.site, id: key.id, again });
 export const cancelOrRemove = (key: VideoKey) => call<Video>("DELETE", path(key));
 export const search = (key: VideoKey, query: string) =>
   call<SearchResponse>("POST", "/v1/search", { site: key.site, id: key.id, query });

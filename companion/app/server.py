@@ -37,6 +37,10 @@ class VideoKey(BaseModel):
     id: str = Field(max_length=40)
 
 
+class AddRequest(VideoKey):
+    again: bool = False  # throw the transcript away and use speech recognition, not captions
+
+
 class SearchRequest(VideoKey):
     query: str = Field(min_length=1, max_length=200)
 
@@ -82,7 +86,7 @@ def describe(conn, jobs, chat, site, video_id) -> dict:
     state = video["state"]
     active = (site, video_id) == jobs.active
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
-            "error": video["error"], "progress": round(jobs.fraction, 3) if active else 0, "stopping": active and jobs.stop_active,
+            "error": video["error"], "source": video["transcript_source"], "progress": round(jobs.fraction, 3) if active else 0, "stopping": active and jobs.stop_active,
             "coverage": db.coverage(conn, video), "chat": chat.describe(conn, video)}
 
 
@@ -146,10 +150,16 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         return {"stopped": True}
 
     @app.post("/v1/videos")
-    def add(key: VideoKey):
+    def add(key: AddRequest):
         site, video_id = checked(key.site, key.id)
         conn = connection()
         try:
+            if key.again and (site, video_id) != jobs.active:
+                video = db.find_video(conn, site, video_id)
+                if video:
+                    jobs.cancel(conn, site, video_id)
+                    remove(conn, video)
+                db.update_video(conn, db.add_video(conn, site, video_id), transcript_source="whisper")
             jobs.add(conn, site, video_id)
             chat.want(conn, db.find_video(conn, site, video_id))
             return describe(conn, jobs, chat, site, video_id)

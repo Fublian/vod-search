@@ -3,14 +3,9 @@ from datetime import datetime, timezone
 
 import yt_dlp
 
-from .base import Metadata, Site, SiteError
+from .base import Metadata, Quiet, Site, SiteError
 
 VOD = re.compile(r"(?:https?://)?(?:www\.|m\.)?twitch\.tv/(?:videos|[^/?#]+/v(?:ideo)?)/(\d{1,20})(?:[/?#].*)?")
-
-
-class _Quiet:
-    def debug(self, message): pass
-    info = warning = error = debug
 
 
 def muted_ranges(playlist: str) -> list:
@@ -42,7 +37,7 @@ class Twitch(Site):
         return f"https://www.twitch.tv/videos/{video_id}?t={s // 3600}h{s // 60 % 60}m{s % 60}s"
 
     def _extract(self, video_id, download, **options):
-        options = {"format": "bestaudio", "noplaylist": True, "quiet": True, "logger": _Quiet(), **options}
+        options = {"format": "bestaudio", "noplaylist": True, "quiet": True, "logger": Quiet(), **options}
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 info = ydl.extract_info(f"https://www.twitch.tv/videos/{video_id}", download=download)

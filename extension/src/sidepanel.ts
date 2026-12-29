@@ -5,7 +5,7 @@ import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
-import { getTime, parseUrl, seek } from "./twitch.js";
+import { getTime, parseUrl, seek } from "./sites.js";
 
 let tabId: number | undefined;
 let current: VideoKey | null | undefined; // undefined until the first look at the tab
@@ -64,7 +64,7 @@ async function followBrowser() {
   $<HTMLInputElement>("query").value = "";
   $("title").textContent = "VOD Search";
   $("error").textContent = "";
-  $("info").textContent = key ? "Starting..." : "Open a Twitch VOD to search in it.";
+  $("info").textContent = key ? "Starting..." : "Open a Twitch VOD or YouTube video to search in it.";
   showControls(null);
   if (key) await refresh();
 }
@@ -107,11 +107,13 @@ function show(next: Video) {
   const about = [next.channel, c?.duration_seconds ? clock(c.duration_seconds) : ""].filter(Boolean).join(", ");
   const percent = c?.percent ?? 0;
   const states: Record<api.State, string> = {
-    not_indexed: "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
+    not_indexed: next.site === "youtube"
+      ? "Not transcribed yet. This takes seconds if the video has captions, otherwise about a minute per hour."
+      : "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
     queued: "Waiting for another video to finish",
     downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%`,
-    transcribing: `Transcribing, ${percent}%`,
-    ready: "Transcribed",
+    transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%`,
+    ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
     failed: "Transcription failed",
     cancelled: percent ? `Stopped at ${percent}%` : "Stopped",
   };
@@ -138,6 +140,7 @@ function showControls(v: Video | null) {
   $("search-empty").hidden = hasText(v);
   $("transcript-empty").hidden = hasText(v);
   $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
+  $("captions").hidden = v?.state !== "ready" || !v.source?.startsWith("youtube");
   const c = v?.coverage;
   $("transcript-end").textContent = !hasText(v) ? "" : v?.state === "ready" ? "End of the transcript"
     : `The rest has not been transcribed yet (${c?.percent ?? 0}% done).`;
@@ -178,6 +181,18 @@ async function transcribe() {
   if (isCurrent(key)) show(next);
 }
 
+$("again").onclick = () => void run($<HTMLButtonElement>("again"), async () => {
+  const key = current;
+  if (!key) return;
+  const next = await api.transcribe(key, true);
+  void tellBackground({ type: "watch", key });
+  if (!isCurrent(key)) return;
+  clearResults();
+  transcript.clear();
+  video = null;
+  show(next);
+});
+
 async function stop() {
   const key = current;
   if (!key) return;
@@ -188,7 +203,7 @@ async function stop() {
 }
 
 $("remove").onclick = () => {
-  if (!confirm("Delete this transcript? You can transcribe the VOD again while Twitch still has it.")) return;
+  if (!confirm("Delete this transcript? You can make it again while the video is still online.")) return;
   void run($<HTMLButtonElement>("remove"), async () => {
     const key = current;
     if (!key) return;

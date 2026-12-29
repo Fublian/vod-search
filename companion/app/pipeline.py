@@ -56,6 +56,13 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
     db.update_video(conn, video_id, title=meta.title, channel=meta.channel, duration_s=meta.duration,
                     published_at=meta.published_at, language=settings.language)
     db.set_muted(conn, video_id, meta.muted)
+    at = db.transcribed_until(conn, video_id)
+    source = db.find_video(conn, site.name, site_id)["transcript_source"] or ""
+    if settings.youtube_captions and not source.startswith("whisper"):
+        captions = site.get_transcript(meta, settings.language)
+        if captions:
+            _save_captions(conn, video_id, at, meta.duration, *captions, make_embedder(), progress)
+            return
     path = site.get_audio(site_id, data_dir() / "audio", lambda f: progress("downloading", f))
 
     total = audio.seconds(path)
@@ -65,7 +72,6 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
                         "Timestamps would be wrong, so it was not transcribed. Try again.")
 
     db.update_video(conn, video_id, state="transcribing", duration_s=round(total, 1))
-    at = db.transcribed_until(conn, video_id)
     progress("transcribing", at / total)
     if at < total - 1:
         transcriber, embedder = make_transcriber(), make_embedder()
@@ -83,14 +89,31 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
         for s in segments:
             s.start, s.end = round(s.start + at, 2), round(s.end + at, 2)
             s.words = [(round(a + at, 2), round(b + at, 2), w) for a, b, w in s.words]
-        spans = make_chunks(segments)
-        vectors = embedder.passages([" ".join(s.text for s in segments[a:b + 1]) for a, b in spans]) if spans else []
-        db.save_window(conn, video_id, at, end, segments,
-                       [(a, b, v) for (a, b), v in zip(spans, vectors)], embedder.name)
+        _save(conn, video_id, at, end, segments, embedder)
         at = end
         progress("transcribing", at / total)
 
     db.update_video(conn, video_id, state="ready")
     if not settings.keep_audio:
         path.unlink()
+    progress("ready", 1)
+
+
+def _save(conn, video_id, start, end, segments, embedder):
+    spans = make_chunks(segments)
+    vectors = embedder.passages([" ".join(s.text for s in segments[a:b + 1]) for a, b in spans]) if spans else []
+    db.save_window(conn, video_id, start, end, segments,
+                   [(a, b, v) for (a, b), v in zip(spans, vectors)], embedder.name)
+
+
+def _save_captions(conn, video_id, at, total, source, segments, embedder, progress):
+    """In windows too, so the first part can be searched right away and work can resume."""
+    db.update_video(conn, video_id, state="transcribing", transcript_source=source)
+    while at < total:
+        progress("transcribing", at / total)
+        end = min(total, at + WINDOW)
+        last = end >= total  # captions may run a little past the end
+        _save(conn, video_id, at, end, [s for s in segments if at <= s.start and (last or s.start < end)], embedder)
+        at = end
+    db.update_video(conn, video_id, state="ready")
     progress("ready", 1)
