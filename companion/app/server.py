@@ -2,6 +2,7 @@
 import hmac
 import logging
 import logging.handlers
+import re
 import secrets
 import threading
 import time
@@ -23,6 +24,7 @@ from .pipeline import remove
 from .search.keyword import terms
 from .search.text import search
 from .sites import SITES
+from .sites.base import SiteError
 from .transcript import lines
 
 VERSION = "0.1.0"
@@ -87,7 +89,7 @@ def describe(conn, jobs, chat, site, video_id) -> dict:
     active = (site, video_id) == jobs.active
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
             "error": video["error"], "source": video["transcript_source"], "progress": round(jobs.fraction, 3) if active else 0, "stopping": active and jobs.stop_active,
-            "coverage": db.coverage(conn, video), "chat": chat.describe(conn, video)}
+            "coverage": db.coverage(conn, video), "until": db.transcribed_until(conn, video["id"]), "chat": chat.describe(conn, video)}
 
 
 def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
@@ -148,6 +150,17 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         close()
         stop()
         return {"stopped": True}
+
+    @app.get("/v1/twitch/{login}")
+    def twitch_channel(login: str):
+        """For the page of a channel: is it live, and which VOD is being made of it?"""
+        if not re.fullmatch(r"[A-Za-z0-9_]{1,25}", login):
+            raise HTTPException(400, "That is not a Twitch channel")
+        try:
+            live, vod = SITES["twitch"].live_vod(login.lower())
+        except SiteError as e:
+            raise HTTPException(502, str(e)) from None
+        return {"live": live, "id": vod}
 
     @app.post("/v1/videos")
     def add(key: AddRequest):

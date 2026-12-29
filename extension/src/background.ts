@@ -24,7 +24,7 @@ async function setBadge(working: Video[], finished: Video[]) {
     await badge("...", "#6d3bd1", "VOD Search: waiting");
   } else if (finished.some((v) => v.state === "failed")) {
     await badge("!", "#b3261e", "VOD Search: transcription failed");
-  } else if (finished.some((v) => v.state === "ready")) {
+  } else if (finished.some((v) => v.state === "ready" || v.state === "live")) {
     await badge("\u2713", "#1e7d3c", "VOD Search: ready to search");
   } else {
     await clearBadge();
@@ -65,7 +65,7 @@ async function check() {
   const videos = reply.videos;
   for (const v of videos) {
     const name = v.title ?? `Video ${v.id}`;
-    if (v.state === "ready") notify(`${v.site}/${v.id}`, "Ready to search", name);
+    if (v.state === "ready" || v.state === "live") notify(`${v.site}/${v.id}`, "Ready to search", name);
     if (v.state === "failed") notify(`${v.site}/${v.id}`, "Transcription failed", `${name}\n${v.error ?? ""}`);
   }
   const working = videos.filter((v) => isWorking(v.state));

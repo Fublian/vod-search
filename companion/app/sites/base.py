@@ -19,6 +19,8 @@ class Metadata:
     duration: float
     published_at: str | None = None
     muted: list = field(default_factory=list)  # (start, end) in seconds
+    live: bool = False                         # still going on: get_part instead of get_audio
+    parts: list = field(default_factory=list)  # of a live video, what get_part needs
     captions: dict | None = None               # what get_transcript needs, if the site has captions
 
 
@@ -44,6 +46,10 @@ class Site:
 
     def get_audio(self, video_id: str, folder: Path, progress) -> Path:
         """Downloads the audio, or returns it if it is already there. progress(0..1) may be called often."""
+        raise NotImplementedError
+
+    def get_part(self, meta: Metadata, start: float, length: float, folder: Path) -> tuple[Path, float]:
+        """A piece of a live video that has start in it, and the time at which that piece begins."""
         raise NotImplementedError
 
     def chat_command(self, video_id: str, target: Path) -> list[str] | None:

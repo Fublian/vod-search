@@ -3,9 +3,8 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current phase: 2.** AI search, AI settings and the transcript search are built. Waiting for the user to try them.
-Left in Phase 2: Parakeet benchmark, test subjects the user remembers (the current ones were picked from the transcripts).
-Phase 1 is done.
+**Current state:** Phases 1 to 3 (YouTube) are built, plus live Twitch streams from Phase 4. Waiting for the user to try YouTube and live streams.
+Left: Kick (Phase 4), and test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
 
@@ -63,6 +62,16 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - TwitchDownloaderCLI, fixed version, downloaded once. Ask for text output: JSON also fetches every viewer's profile and takes 4 times as long.
 - A moment needs 3 different viewers within a minute. @names and bots are removed; viewer names are never stored.
 - It only adds passages for the AI to read, and a separate "Only in chat" list. Failures are shown as a note and nothing else.
+
+**YouTube** (`sites/youtube.py`)
+- Captions first (json3, with word times): seconds, no graphics card. Whisper when there are none, or when the user asks for it under Settings > This video. Live videos and chat are not supported.
+- During an advertisement the player shows the ad's time, so the panel does not jump then and says so.
+
+**Live Twitch streams**
+- A live stream is searched through its unfinished VOD, about 10 s behind. `Twitch.live_vod` asks whether the channel is live and has one; the panel says so when it does not.
+- Only new pieces are fetched (`get_part`). They must be joined with the header that belongs to them.
+- New parts are added when the user presses **Get the newest part**, never by themselves, because that uses the graphics card.
+- The player on a channel page cannot go back, so a click opens the VOD at that time.
 
 **Search results**
 - Timestamps and quotes come from the database only. Reject segment IDs the model was not given.

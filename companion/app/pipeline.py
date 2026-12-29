@@ -9,6 +9,7 @@ from .sites.base import SiteError
 from .transcribe.base import Cancelled
 
 WINDOW = 600
+LIVE_LEAST = 20  # seconds of new speech worth transcribing
 
 
 class Busy(RuntimeError):
@@ -52,10 +53,11 @@ def index_video(conn, site, site_id, settings, make_transcriber, make_embedder, 
 def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embedder, progress):
     db.update_video(conn, video_id, state="downloading", error=None)
     progress("downloading", 0)
+    was_live = db.find_video(conn, site.name, site_id)["live"]
     meta = site.get_metadata(site_id)
     db.update_video(conn, video_id, title=meta.title, channel=meta.channel, duration_s=meta.duration,
-                    published_at=meta.published_at, language=settings.language)
-    db.set_muted(conn, video_id, meta.muted)
+                    published_at=meta.published_at, language=settings.language, live=int(meta.live))
+    db.set_muted(conn, video_id, db.stream_ended(conn, video_id, meta.muted) if was_live and not meta.live else meta.muted)
     at = db.transcribed_until(conn, video_id)
     source = db.find_video(conn, site.name, site_id)["transcript_source"] or ""
     if settings.youtube_captions and not source.startswith("whisper"):
@@ -63,9 +65,12 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
         if captions:
             _save_captions(conn, video_id, at, meta.duration, *captions, make_embedder(), progress)
             return
-    path = site.get_audio(site_id, data_dir() / "audio", lambda f: progress("downloading", f))
-
-    total = audio.seconds(path)
+    folder, path = data_dir() / "audio", None
+    if meta.live:
+        total = meta.duration
+    else:
+        path = site.get_audio(site_id, folder, lambda f: progress("downloading", f))
+        total = audio.seconds(path)
     if abs(total - meta.duration) > 10:
         path.unlink()  # so the next try downloads it again
         raise SiteError(f"The audio is {total:.0f} s long but the video is {meta.duration:.0f} s. "
@@ -73,15 +78,16 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
 
     db.update_video(conn, video_id, state="transcribing", duration_s=round(total, 1))
     progress("transcribing", at / total)
-    if at < total - 1:
+    enough = LIVE_LEAST if meta.live else 1
+    if at < total - enough:
         transcriber, embedder = make_transcriber(), make_embedder()
         db.update_video(conn, video_id, transcript_source=transcriber.name)
-    while at < total - 1:
-        sound = audio.decode(path, at, WINDOW)
+    while at < total - enough:
+        sound = _live_sound(site, meta, at, folder) if meta.live else audio.decode(path, at, WINDOW)
         if len(sound) == 0:
             raise RuntimeError(f"The audio could not be read from {at:.0f} s")
         end = total
-        if at + WINDOW < total:
+        if at + WINDOW < total or meta.live and len(sound) > 120 * audio.RATE:  # live: the last sentence is not over
             sound = sound[:audio.quiet_cut(sound)]
             end = at + len(sound) / audio.RATE
         segments = transcriber.transcribe(sound)
@@ -93,10 +99,22 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
         at = end
         progress("transcribing", at / total)
 
+    if meta.live:
+        db.update_video(conn, video_id, state="live")
+        progress("live", 1)
+        return
     db.update_video(conn, video_id, state="ready")
     if not settings.keep_audio:
         path.unlink()
     progress("ready", 1)
+
+
+def _live_sound(site, meta, at, folder):
+    path, begins = site.get_part(meta, at, WINDOW, folder)
+    try:
+        return audio.decode(path, at - begins, WINDOW)
+    finally:
+        path.unlink()
 
 
 def _save(conn, video_id, start, end, segments, embedder):

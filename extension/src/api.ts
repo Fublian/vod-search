@@ -9,12 +9,12 @@ export interface Coverage {
 }
 
 export type State =
-  "not_indexed" | "queued" | "downloading" | "transcribing" | "ready" | "failed" | "cancelled";
+  "not_indexed" | "queued" | "downloading" | "transcribing" | "ready" | "live" | "failed" | "cancelled";
 
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
   source?: string | null; // "whisper:turbo", "youtube:auto" or "youtube:captions"
-  progress?: number; coverage?: Coverage;
+  progress?: number; coverage?: Coverage; until?: number; // seconds transcribed so far
   chat?: { state: "none" | "waiting" | "downloading" | "ready" | "failed"; progress: number };
 }
 
@@ -123,6 +123,8 @@ async function peek<T>(path: string): Promise<T | null> {
 
 const path = ({ site, id }: VideoKey) => `/v1/videos/${encodeURIComponent(site)}/${encodeURIComponent(id)}`;
 
+export const getChannel = (login: string) =>
+  call<{ live: boolean; id: string | null }>("GET", `/v1/twitch/${encodeURIComponent(login)}`);
 export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));
 /** again: throw the transcript away and use speech recognition instead of captions. */
 export const transcribe = (key: VideoKey, again = false) =>

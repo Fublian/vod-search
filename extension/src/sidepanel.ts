@@ -5,11 +5,12 @@ import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
-import { getTime, parseUrl, seek } from "./sites.js";
+import { getTime, link, parseChannel, parseUrl, seek } from "./sites.js";
 
 let tabId: number | undefined;
 let current: VideoKey | null | undefined; // undefined until the first look at the tab
 let video: Video | null = null;
+let channel: string | null = null; // set on the live page of a channel, where the player cannot go back
 let poll: ReturnType<typeof setTimeout> | undefined;
 let searches = 0; // so a slow old search cannot replace a newer one
 let programStopped = false; // by the user, so do not start it again behind their back
@@ -54,8 +55,44 @@ $("tabs").onkeydown = (e) => {
 async function followBrowser() {
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
   const key = parseUrl(active?.url);
+  const login = parseChannel(active?.url);
   tabId = active?.id;
-  if (current !== undefined && (key ? isCurrent(key) : current === null)) return;
+  const sameChannel = login === channel;
+  channel = login;
+  if (login ? sameChannel && current !== undefined : current !== undefined && (key ? isCurrent(key) : current === null && sameChannel)) return;
+  startWith(key, login ? "Looking for the VOD of this stream..." : "Open a Twitch VOD or YouTube video to search in it.");
+  if (login) await findLive(login);
+  else if (key) await refresh();
+}
+
+/** On a channel page: a stream can be searched while it is live, if the streamer keeps VODs. */
+async function findLive(login: string) {
+  if (programStopped) return showProblem("The background program is closed.", "Start it again");
+  const again = "Check again";
+  const problem = (text: string, bad = false) => {
+    showProblem("", again);
+    $(bad ? "error" : "info").textContent = text;
+    $("action").onclick = () => void run($<HTMLButtonElement>("action"), () => findLive(login));
+  };
+  try {
+    const found = await api.getChannel(login);
+    if (channel !== login) return;
+    if (found.id) {
+      startWith({ site: "twitch", id: found.id }, "");
+      await refresh();
+    } else if (found.live) {
+      problem("This stream is live, but it has no VOD that can be opened. The streamer has probably turned VODs off, so there is nothing to search. "
+        + "If it only just started, check again in a minute.");
+    } else {
+      problem("This channel is not live. Open one of its VODs to search in it.");
+    }
+  } catch (e) {
+    if (channel === login) problem(message(e), true);
+  }
+}
+
+/** Starts clean with another video, or with none. */
+function startWith(key: VideoKey | null, none: string) {
   current = key;
   video = null;
   clearTimeout(poll);
@@ -64,9 +101,8 @@ async function followBrowser() {
   $<HTMLInputElement>("query").value = "";
   $("title").textContent = "VOD Search";
   $("error").textContent = "";
-  $("info").textContent = key ? "Starting..." : "Open a Twitch VOD or YouTube video to search in it.";
+  $("info").textContent = key ? "Starting..." : none;
   showControls(null);
-  if (key) await refresh();
 }
 
 async function refresh() {
@@ -92,7 +128,8 @@ function showProblem(text: string, button: string) {
   action.onclick = () => void run(action, async () => {
     programStopped = false;
     $("error").textContent = "";
-    await refresh();
+    if (channel && !current) await findLive(channel);
+    else await refresh();
   });
 }
 
@@ -114,6 +151,7 @@ function show(next: Video) {
     downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%`,
     transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%`,
     ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
+    live: `Live. Transcribed up to ${clock(next.until ?? 0)}`,
     failed: "Transcription failed",
     cancelled: percent ? `Stopped at ${percent}%` : "Stopped",
   };
@@ -130,7 +168,7 @@ function show(next: Video) {
   const grew = (c?.transcribed_seconds ?? 0) > (before?.coverage?.transcribed_seconds ?? 0);
   if (grew) void loadTranscript();
   if (hasText(next) && !hasText(before)) void restoreSearch(next);
-  else if (grew && next.state === "ready" || chatArrived) void searchAgain(); // now with everything
+  else if (grew && !working || chatArrived) void searchAgain(); // now with everything
 }
 
 function showControls(v: Video | null) {
@@ -143,6 +181,7 @@ function showControls(v: Video | null) {
   $("captions").hidden = v?.state !== "ready" || !v.source?.startsWith("youtube");
   const c = v?.coverage;
   $("transcript-end").textContent = !hasText(v) ? "" : v?.state === "ready" ? "End of the transcript"
+    : v?.state === "live" ? "The stream goes on. Press Get the newest part to add what was said since."
     : `The rest has not been transcribed yet (${c?.percent ?? 0}% done).`;
 
   const progress = $<HTMLProgressElement>("progress");
@@ -156,7 +195,7 @@ function showControls(v: Video | null) {
   if (!v) return;
   action.className = working ? "" : "primary";
   action.textContent = working ? "Stop"
-    : v.state === "not_indexed" ? "Transcribe" : v.state === "cancelled" ? "Continue" : "Try again";
+    : v.state === "not_indexed" ? "Transcribe" : v.state === "cancelled" ? "Continue" : v.state === "live" ? "Get the newest part" : "Try again";
   action.onclick = () => void run(action, working ? stop : transcribe);
 }
 
@@ -420,9 +459,14 @@ async function goTo(key: VideoKey, seconds: number) {
   if (tabId === undefined || !isCurrent(key)) return;
   $("error").textContent = "";
   try {
-    await seek(tabId, key, seconds);
+    if (channel) await chrome.tabs.update(tabId, { url: link(key, seconds) }); // from the live page to its VOD
+    else await seek(tabId, key, seconds);
   } catch (e) {
-    $("error").textContent = `Could not jump: ${message(e)}`;
+    const text = `Could not jump: ${message(e)}`;
+    $("error").textContent = text;
+    setTimeout(() => {
+      if ($("error").textContent === text) $("error").textContent = "";
+    }, 8000);
   }
 }
 
@@ -468,7 +512,7 @@ $("download").onclick = () => void run($<HTMLButtonElement>("download"), async (
 });
 
 async function followPlayer() {
-  if (tab === "transcript" && document.visibilityState === "visible" && current && tabId !== undefined
+  if (tab === "transcript" && !channel && document.visibilityState === "visible" && current && tabId !== undefined
       && !transcript.isEmpty()) {
     const key = current;
     const seconds = await getTime(tabId).catch(() => null); // the page may be loading

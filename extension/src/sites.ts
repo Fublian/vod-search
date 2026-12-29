@@ -13,6 +13,15 @@ export function parseUrl(url: string | undefined): VideoKey | null {
   return id && YOUTUBE_ID.test(id) ? { site: "youtube", id } : null;
 }
 
+const NOT_CHANNELS = new Set(["directory", "videos", "settings", "subscriptions", "search", "downloads", "jobs", "turbo", "drops",
+  "wallet", "inventory", "friends", "p", "store", "login", "signup", "following", "privacy", "prime", "popout", "moderator", "u"]);
+
+/** The name of the channel if this is its live page. */
+export function parseChannel(url: string | undefined): string | null {
+  const name = url?.match(/^https:\/\/www\.twitch\.tv\/([A-Za-z0-9_]{1,25})\/?(?:[?#]|$)/)?.[1]?.toLowerCase();
+  return name && !NOT_CHANNELS.has(name) ? name : null;
+}
+
 export function link({ site, id }: VideoKey, seconds = 0): string {
   const s = Math.floor(seconds);
   if (site === "youtube") return `https://www.youtube.com/watch?v=${id}&t=${s}s`;

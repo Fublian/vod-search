@@ -1,3 +1,6 @@
+import sqlite3
+
+import httpx
 import numpy as np
 import pytest
 from conftest import FakeEmbedder, spoken
@@ -5,7 +8,7 @@ from conftest import FakeEmbedder, spoken
 from app import audio, config, db, pipeline
 from app.search.chunk import make_chunks
 from app.sites.base import Metadata, Site, SiteError
-from app.sites.twitch import Twitch, muted_ranges
+from app.sites.twitch import Twitch, muted_ranges, playlist_parts
 from app.transcribe.faster_whisper import split_at_pauses
 
 
@@ -148,3 +151,92 @@ def test_wrong_length_is_refused(conn, fake_audio):
         pipeline.index_video(conn, FakeSite(), "1", config.load(), FakeTranscriber, FakeEmbedder)
     video = db.find_video(conn, "twitch", "1")
     assert video["state"] == "failed" and "Timestamps" in video["error"]
+
+
+class LiveSite(FakeSite):
+    """A stream that is still going on."""
+    live, length = True, 700
+
+    def get_metadata(self, video_id):
+        return Metadata("Title", "Channel", self.length, muted=[] if self.live else [(0, 50), (900, 950)], live=self.live)
+
+    def get_part(self, meta, start, length, folder):
+        folder.mkdir(exist_ok=True)
+        (folder / "part").write_bytes(b"x")
+        return folder / "part", start - start % 10
+
+
+def test_live_stream_grows_and_then_ends(conn, monkeypatch, data):
+    site, transcriber = LiveSite(), FakeTranscriber()
+    monkeypatch.setattr(audio, "seconds", lambda path: site.length)
+    decoded = []
+
+    def decode(path, start, n):
+        decoded.append(start)
+        return np.zeros(int(min(n, 600) * audio.RATE), np.float32)
+    monkeypatch.setattr(audio, "decode", decode)
+    run = lambda: pipeline.index_video(conn, site, "1", config.load(), lambda: transcriber, FakeEmbedder)
+    video_id = run()
+    video = lambda: db.find_video(conn, "twitch", "1")
+    assert video()["state"] == "live" and video()["live"] == 1
+    first = db.transcribed_until(conn, video_id)
+    assert all(0 <= start < 10 for start in decoded)  # inside the piece, not in the whole stream
+    calls = transcriber.calls
+    site.length = int(first) + 10
+    run()
+    assert transcriber.calls == calls  # nothing worth doing yet
+    db.save_chat(conn, video_id, [("hi", 1, 1)])
+
+    site.live, site.length = False, 1500
+    run()
+    assert video()["state"] == "ready" and video()["live"] == 0
+    assert db.transcribed_until(conn, video_id) >= 1500
+    # We heard the start before Twitch muted it, and the chat is no longer complete.
+    assert [tuple(r) for r in conn.execute("SELECT start_s, end_s FROM muted")] == [(900, 950)]
+    assert conn.execute("SELECT count(*) FROM chat_status").fetchone()[0] == 0
+    assert not list((data / "audio").iterdir())
+
+
+PLAYLIST = """#EXTM3U
+#EXT-X-MAP:URI="init-0.mp4"
+#EXTINF:10.000,
+0.mp4
+#EXTINF:9.500,
+1.mp4
+#EXT-X-MAP:URI="init-1.mp4"
+#EXTINF:10.000,
+2.mp4
+"""
+
+
+def test_live_playlist():
+    parts = playlist_parts(PLAYLIST, "https://cdn.example/a/index.m3u8")
+    assert parts[1] == (10, 9.5, "https://cdn.example/a/1.mp4", "https://cdn.example/a/init-0.mp4")
+    assert parts[2][0] == 19.5 and parts[2][3].endswith("init-1.mp4")
+
+
+def test_live_part_never_mixes_two_headers(data, monkeypatch):
+    asked = []
+
+    def answer(request):
+        asked.append(request.url.path)
+        return httpx.Response(200, content=request.url.path.encode())
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **k: real(transport=httpx.MockTransport(answer)))
+    meta = Metadata("T", "C", 29.5, live=True, parts=playlist_parts(PLAYLIST, "https://cdn.example/a/index.m3u8"))
+    path, begins = Twitch().get_part(meta, 12, 600, data)
+    assert begins == 10 and path.read_bytes() == b"/a/init-0.mp4/a/1.mp4"
+    assert Twitch().get_part(meta, 19.5, 600, data)[1] == 19.5
+
+
+def test_older_library_gets_the_new_column(data):
+    old = sqlite3.connect(data / "old.db")
+    old.execute("CREATE TABLE videos (id INTEGER PRIMARY KEY, site TEXT NOT NULL, site_id TEXT NOT NULL, channel TEXT, title TEXT, "
+                "published_at TEXT, duration_s REAL, language TEXT, transcript_source TEXT, state TEXT NOT NULL, error TEXT, UNIQUE (site, site_id))")
+    old.execute("INSERT INTO videos(site, site_id, state) VALUES ('twitch', '1', 'ready')")
+    old.commit()
+    old.close()
+    for _ in range(2):
+        conn = db.connect(data / "old.db")
+        assert db.find_video(conn, "twitch", "1")["live"] == 0
+        conn.close()

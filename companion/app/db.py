@@ -79,6 +79,11 @@ def connect(path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
+    if "live" not in {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}:  # older libraries
+        try:
+            conn.execute("ALTER TABLE videos ADD COLUMN live INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # another connection was first
     return conn
 
 
@@ -102,6 +107,14 @@ def update_video(conn, video_id, **values):
 def remove_video(conn, video_id):
     with conn:
         conn.execute("DELETE FROM videos WHERE id=?", (video_id,))
+
+
+def stream_ended(conn, video_id, muted) -> list:
+    """Get the chat again, now with everything. Returns the muted parts that we did not hear while it was live."""
+    with conn:
+        conn.execute("DELETE FROM chat_status WHERE video_id=?", (video_id,))
+    return [(a, b) for a, b in muted if not conn.execute(
+        "SELECT 1 FROM segments WHERE video_id=? AND start_s BETWEEN ? AND ? LIMIT 1", (video_id, a, b)).fetchone()]
 
 
 def set_muted(conn, video_id, ranges):

@@ -187,3 +187,10 @@ def test_stopping_the_program_keeps_the_job(data, fake):
         assert fake.started.wait(5)
         c.post("/v1/stop")
         assert stopped and wait_for(c, "queued")
+
+
+def test_channel_page(client, monkeypatch):
+    asked = []
+    monkeypatch.setattr(SITES["twitch"], "live_vod", lambda login: asked.append(login) or (True, "123"))
+    assert client.get("/v1/twitch/Some_Channel").json() == {"live": True, "id": "123"} and asked == ["some_channel"]
+    assert client.get("/v1/twitch/bad-name").status_code == 400
