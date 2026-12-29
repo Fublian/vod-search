@@ -13,8 +13,10 @@ QUOTE_WORDS = 30
 MINIMUM_RELATED = 0.62
 
 
-def _quote(conn, segment_id, at, video_id):
-    """The matching sentence: cut around the match if long, with its neighbours if short."""
+def _quote(conn, segment_id, at, video_id, shown):
+    """The matching sentence: cut around the match if long, with its neighbours if short.
+
+    shown: sentences this result already quotes, so no neighbour appears twice."""
     s = db.as_segment(conn.execute("SELECT * FROM segments WHERE id=?", (segment_id,)).fetchone())
     parts = [s.text]
     if len(s.words) > QUOTE_WORDS:
@@ -24,10 +26,12 @@ def _quote(conn, segment_id, at, video_id):
         text = "".join(w[2] for w in s.words[first:last]).strip()
         parts = [("..." if first else "") + text + ("..." if last < len(s.words) else "")]
     elif len(s.text.split()) < 8:
-        before = conn.execute("SELECT text FROM segments WHERE video_id=? AND id<? AND end_s>? ORDER BY id DESC LIMIT 1",
+        before = conn.execute("SELECT id, text FROM segments WHERE video_id=? AND id<? AND end_s>? ORDER BY id DESC LIMIT 1",
                               (video_id, s.id, s.start - 5)).fetchone()
-        after = conn.execute("SELECT text FROM segments WHERE video_id=? AND id>? AND start_s<? ORDER BY id LIMIT 1",
+        after = conn.execute("SELECT id, text FROM segments WHERE video_id=? AND id>? AND start_s<? ORDER BY id LIMIT 1",
                              (video_id, s.id, s.end + 5)).fetchone()
+        before, after = (n if n and n["id"] not in shown else None for n in (before, after))
+        shown.update(n["id"] for n in (before, after) if n)
         parts = [before["text"] if before else "", s.text, after["text"] if after else ""]
     return {"segment_id": s.id, "start": s.start, "text": " ".join(p for p in parts if p)}
 
@@ -47,6 +51,8 @@ def search(conn, video, query, settings, embedder):
         sentences = {}
         for at, segment, _ in exact or g:
             sentences.setdefault(segment, at)
+        quoted = list(sentences.items())[:QUOTES]
+        shown = {segment for segment, _ in quoted}
         last = conn.execute("SELECT max(end_s) FROM segments WHERE id IN (?, ?)", (g[-1][1], g[0][1])).fetchone()[0]
         start = (exact or g)[0][0]
         results.append({
@@ -54,7 +60,7 @@ def search(conn, video, query, settings, embedder):
             "confidence": "strong" if exact else "possible",
             "match": "word" if exact else "close_spelling", "source": "speech", "summary": None,
             "times_said": len(g),
-            "quotes": [_quote(conn, s, at, video_id) for s, at in list(sentences.items())[:QUOTES]]})
+            "quotes": [_quote(conn, s, at, video_id, shown) for s, at in quoted]})
 
     related = []
     for row, score in find_related(conn, video_id, embedder.question(query), embedder.name,

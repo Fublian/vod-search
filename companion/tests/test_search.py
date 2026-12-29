@@ -80,3 +80,11 @@ def test_long_sentence_is_quoted_around_the_match(video, find):
     quote = find(v, "gpu")["results"][0]["quotes"][0]["text"]
     assert "gpu" in quote and len(quote.split()) == 30
     assert quote.startswith("...") and quote.endswith("...")
+
+
+def test_no_sentence_is_quoted_twice(video, find):
+    v = video(spoken(10, "one good weezer album"), spoken(13, "third best weezer album"),
+              spoken(16, "anyway moving on"), spoken(19, "more weezer talk"))
+    quotes = " | ".join(q["text"] for q in find(v, "weezer")["results"][0]["quotes"])
+    for text in ("one good", "third best", "anyway moving on", "more weezer"):
+        assert quotes.count(text) == 1
