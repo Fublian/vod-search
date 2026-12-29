@@ -1,8 +1,9 @@
 /** Shows progress on the icon and a notification at the end, also when the panel is closed. */
-import { HOST, isWorking, peekVideo, type Video, type VideoKey } from "./api.js";
-import { link } from "./sites.js";
+import { HOST, isWorking, peekVideo, stillOpen, stopKeepingUp, type Video, type VideoKey } from "./api.js";
+import { link, parseChannel, parseUrl } from "./sites.js";
 
 const ALARM = "status"; // wakes this script if Chrome put it to sleep
+const LIVE_ALARM = "live";
 const EVERY = 5000;
 
 void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
@@ -22,12 +23,14 @@ async function setBadge(working: Video[], finished: Video[]) {
       ? `VOD Search: transcribing, ${percent}%. Using the graphics card.` : "VOD Search: downloading audio");
   } else if (working.length) {
     await badge("...", "#6d3bd1", "VOD Search: waiting");
+  } else if ((await followed()).length) {
+    await restBadge();
   } else if (finished.some((v) => v.state === "failed")) {
     await badge("!", "#b3261e", "VOD Search: transcription failed");
   } else if (finished.some((v) => v.state === "ready" || v.state === "live")) {
     await badge("\u2713", "#1e7d3c", "VOD Search: ready to search");
   } else {
-    await clearBadge();
+    await restBadge();
   }
 }
 
@@ -38,7 +41,9 @@ async function badge(text: string, color: string, title: string) {
   await chrome.action.setTitle({ title });
 }
 
-async function clearBadge() {
+/** When nothing is going on right now. */
+async function restBadge() {
+  if ((await followed()).length) return badge("LIVE", "#6d3bd1", "VOD Search: keeping up with a live stream");
   await chrome.action.setBadgeText({ text: "" });
   await chrome.action.setTitle({ title: "VOD Search" });
 }
@@ -64,6 +69,7 @@ async function check() {
   if (!reply) return; // try again at the next alarm
   const videos = reply.videos;
   for (const v of videos) {
+    if (v.keep_up) continue; // or there would be one every few minutes
     const name = v.title ?? `Video ${v.id}`;
     if (v.state === "ready" || v.state === "live") notify(`${v.site}/${v.id}`, "Ready to search", name);
     if (v.state === "failed") notify(`${v.site}/${v.id}`, "Transcription failed", `${name}\n${v.error ?? ""}`);
@@ -86,7 +92,39 @@ function checkSoon() {
   return checking;
 }
 
-chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey }, _sender, reply) => {
+// ---------- live streams that are kept up to date ----------
+// Only as long as the stream is open in a tab. The companion stops by itself when it no longer hears from us.
+
+interface Followed extends VideoKey { login: string | null } // login: it was opened from the page of this channel
+
+async function followed(): Promise<Followed[]> {
+  return ((await chrome.storage.session.get("followed")).followed as Followed[] | undefined) ?? [];
+}
+
+async function setFollowed(list: Followed[]) {
+  await chrome.storage.session.set({ followed: list });
+  if (!list.length) await chrome.alarms.clear(LIVE_ALARM);
+  else if (!(await chrome.alarms.get(LIVE_ALARM))) await chrome.alarms.create(LIVE_ALARM, { periodInMinutes: 0.5 });
+  if (!(await watched()).length) await restBadge();
+}
+
+async function checkFollowed() {
+  const urls = (await chrome.tabs.query({})).map((t) => t.url);
+  for (const f of await followed()) {
+    const open = urls.some((url) => {
+      const key = parseUrl(url);
+      return key ? same(key, f) : f.login !== null && parseChannel(url) === f.login;
+    });
+    const reply = open ? await stillOpen(f) : await stopKeepingUp(f);
+    if (reply?.keep_up) continue;
+    if (!reply && open) continue; // no answer; try again
+    await setFollowed((await followed()).filter((other) => !same(other, f)));
+    const v = open ? await peekVideo(f) : null; // it ended by itself
+    if (v) notify(`${v.site}/${v.id}`, v.state === "ready" || !v.live ? "The stream has ended" : "No longer keeping up with this stream", v.title ?? "");
+  }
+}
+
+chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey; login?: string | null; on?: boolean }, _sender, reply) => {
   (async () => {
     if (message.type === "watch" && message.key) {
       const { site, id } = message.key;
@@ -96,7 +134,11 @@ chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey },
       }
       if (!(await chrome.alarms.get(ALARM))) await chrome.alarms.create(ALARM, { periodInMinutes: 0.5 });
     }
-    if (message.type === "opened" && !(await watched()).length) await clearBadge();
+    if (message.type === "opened" && !(await watched()).length) await restBadge();
+    if (message.type === "keep up" && message.key) {
+      await setFollowed([...(await followed()).filter((f) => !same(f, message.key!)),
+        ...(message.on ? [{ site: message.key.site, id: message.key.id, login: message.login ?? null }] : [])]);
+    }
     if (message.type === "test") {
       notify("test", "Notifications work", "You will see one like this when a video is ready.");
     }
@@ -107,6 +149,7 @@ chrome.runtime.onMessage.addListener((message: { type: string; key?: VideoKey },
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) void checkSoon();
+  if (alarm.name === LIVE_ALARM) void checkFollowed();
 });
 
 chrome.notifications.onClicked.addListener((id) => {

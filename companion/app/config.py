@@ -19,7 +19,8 @@ def setting(default, group, label, help, choices=None, low=None, high=None):
     return field(default=default, metadata={"group": group, "label": label, "help": help, "choices": choices, "low": low, "high": high})
 
 
-TRANSCRIBING, RESULTS = "Transcribing", "Search results"
+# In this order in the panel. A setting for one site belongs in the section of that site.
+TRANSCRIBING, RESULTS, LIVE, TWITCH, YOUTUBE = "Transcribing", "Search results", "Live streams", "Twitch", "YouTube"
 
 
 @dataclass(frozen=True)
@@ -27,15 +28,19 @@ class Settings:
     batch_size: int = setting(8, TRANSCRIBING, "Batch size", "Higher is a little faster but uses more graphics memory", choices=(4, 8, 16))
     word_timestamps: bool = setting(True, TRANSCRIBING, "Exact-word jumps", "Jump to the exact word instead of the start of the sentence")
     language: str = setting("en", TRANSCRIBING, "Language", "Language spoken in the videos, or auto", choices=("en", "auto"))
-    youtube_captions: bool = setting(True, TRANSCRIBING, "Use YouTube captions", "Ready in seconds, without the graphics card. "
-                                     "Whisper is used when a video has none")
     keep_audio: bool = setting(False, TRANSCRIBING, "Keep audio", "Keep the downloaded audio after transcribing")
+    at_once: int = setting(1, TRANSCRIBING, "Videos at once", "The others wait in a queue. Two at once is not faster in total, and "
+                           "needs twice the graphics memory: about 6 GB with batch size 8", choices=(1, 2))
     start_early_seconds: int = setting(10, RESULTS, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
     group_gap_seconds: int = setting(90, RESULTS, "Group matches (seconds)", "Matches closer together than this count as one discussion",
                                      low=10, high=600)
-    chat_hints: bool = setting(True, RESULTS, "Use chat as a hint", "What viewers write helps to find moments, but never counts as proof. "
-                               "The chat is downloaded from Twitch in the background")
     close_spelling: int = setting(80, RESULTS, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
+    live_minutes: int = setting(5, LIVE, "Update every (minutes)", "For live streams where Keep up is switched on", choices=(2, 5, 10, 15, 30))
+    live_hours: int = setting(6, LIVE, "Stop after (hours)", "Keep up then switches off, also if the stream goes on", low=1, high=24)
+    chat_hints: bool = setting(True, TWITCH, "Use chat as a hint", "What viewers write helps to find moments, but never counts as proof. "
+                               "The chat is downloaded from Twitch in the background")
+    youtube_captions: bool = setting(True, YOUTUBE, "Use captions", "Ready in seconds, without the graphics card. "
+                                     "Whisper is used when a video has none")
 
 
 FIELDS = {f.name: f for f in dataclasses.fields(Settings)}

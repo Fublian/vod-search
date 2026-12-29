@@ -43,6 +43,10 @@ class AddRequest(VideoKey):
     again: bool = False  # throw the transcript away and use speech recognition, not captions
 
 
+class LiveRequest(VideoKey):
+    on: bool
+
+
 class SearchRequest(VideoKey):
     query: str = Field(min_length=1, max_length=200)
 
@@ -86,9 +90,12 @@ def describe(conn, jobs, chat, site, video_id) -> dict:
     if not video:
         return {"site": site, "id": video_id, "state": "not_indexed"}
     state = video["state"]
-    active = (site, video_id) == jobs.active
+    key = (site, video_id)
+    run = jobs.active.get(key)
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
-            "error": video["error"], "source": video["transcript_source"], "progress": round(jobs.fraction, 3) if active else 0, "stopping": active and jobs.stop_active,
+            "error": video["error"], "source": video["transcript_source"], "progress": round(run.fraction, 3) if run else 0,
+            "stopping": run is not None and run.stopping, "ahead": jobs.ahead(key),
+            "live": bool(video["live"]), "keep_up": key in jobs.following, "next_update": jobs.next_update(key),
             "coverage": db.coverage(conn, video), "until": db.transcribed_until(conn, video["id"]), "chat": chat.describe(conn, video)}
 
 
@@ -124,7 +131,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
             return JSONResponse({"detail": "Not allowed"}, 403)
         if not hmac.compare_digest(sent.encode(), f"Bearer {token}".encode()):
             return JSONResponse({"detail": "Wrong token"}, 401)
-        if request.url.path != "/v1/status":  # an open panel asks this all the time
+        if request.url.path not in ("/v1/status", "/v1/live/seen"):  # the browser asks these all the time
             app.state.last_used = time.monotonic()
         return await call_next(request)
 
@@ -137,11 +144,12 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
 
     @app.get("/v1/status")
     def status():
-        active, transcriber, local_ai = jobs.active, jobs.transcriber, searches.local_pid
-        used_for = "ai" if local_ai else "transcribing" if transcriber else None
+        transcribers, local_ai = jobs.transcribers, searches.local_pid
+        used_for = "ai" if local_ai else "transcribing" if transcribers else None
         return {"gpu_in_use": used_for is not None, "used_for": used_for,
-                "gpu_gb": gpu.memory_gb([local_ai, getattr(transcriber, "pid", None)]),
-                "active": {"site": active[0], "id": active[1]} if active else None,
+                "gpu_gb": gpu.memory_gb([local_ai, *(getattr(t, "pid", None) for t in transcribers)]),
+                "gpu_total_gb": gpu.total_gb(), "at_once": config.load().at_once,
+                "active": [{"site": site, "id": video_id} for site, video_id in list(jobs.active)],
                 "queued": len(jobs.queue)}
 
     @app.post("/v1/stop")
@@ -167,7 +175,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         site, video_id = checked(key.site, key.id)
         conn = connection()
         try:
-            if key.again and (site, video_id) != jobs.active:
+            if key.again and (site, video_id) not in jobs.active:
                 video = db.find_video(conn, site, video_id)
                 if video:
                     jobs.cancel(conn, site, video_id)
@@ -178,6 +186,24 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
             return describe(conn, jobs, chat, site, video_id)
         finally:
             conn.close()
+
+    @app.put("/v1/live")
+    def keep_up(request: LiveRequest):
+        """Brings a live stream up to date every few minutes, until it ends or the browser no longer shows it."""
+        key = checked(request.site, request.id)
+        conn = connection()
+        try:
+            video = db.find_video(conn, *key)
+            if request.on and not (video and video["live"]):
+                raise HTTPException(409, "This is not a live stream")
+            jobs.follow(key, request.on)
+            return describe(conn, jobs, chat, *key)
+        finally:
+            conn.close()
+
+    @app.post("/v1/live/seen")
+    def still_open(request: VideoKey):
+        return {"keep_up": jobs.seen(checked(request.site, request.id))}
 
     @app.get("/v1/videos/{site}/{video_id}")
     def video_status(site: str, video_id: str):

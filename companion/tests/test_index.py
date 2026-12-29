@@ -65,6 +65,11 @@ def test_deleting_a_video_cleans_the_search_tables(conn, video):
     conn.execute("INSERT INTO segments_fts(segments_fts, rank) VALUES ('integrity-check', 1)")
 
 
+def test_nothing_done_is_zero_percent(conn):
+    db.add_video(conn, "twitch", "9")  # its length is not known yet
+    assert db.coverage(conn, db.find_video(conn, "twitch", "9"))["percent"] == 0
+
+
 def test_coverage_leaves_out_muted_parts(conn, video):
     v = video(spoken(10, "hello"))
     db.set_muted(conn, v["id"], [(100, 200)])
@@ -227,6 +232,29 @@ def test_live_part_never_mixes_two_headers(data, monkeypatch):
     path, begins = Twitch().get_part(meta, 12, 600, data)
     assert begins == 10 and path.read_bytes() == b"/a/init-0.mp4/a/1.mp4"
     assert Twitch().get_part(meta, 19.5, 600, data)[1] == 19.5
+
+
+def test_live_stream_with_a_late_start_and_a_gap(conn, monkeypatch, data):
+    """Nothing can be fetched before 1000 s, there is no sound from 1050 to 1100 s, and parts are short."""
+    class Site(LiveSite):
+        def get_metadata(self, video_id):
+            return Metadata("Title", "Channel", 1300, live=True, over=True, begins=1000)
+
+        def get_part(self, meta, start, length, folder):
+            path, _ = super().get_part(meta, start, length, folder)
+            return path, max(start, 1100) if start >= 1050 else start
+    ends = lambda start: 1050 if start < 1050 else 1300
+    asked = []
+    get_part = Site.get_part
+    monkeypatch.setattr(Site, "get_part", lambda self, meta, start, *a: asked.append(start) or get_part(self, meta, start, *a))
+    monkeypatch.setattr(audio, "decode", lambda path, skip, n: np.zeros(int(min(
+        n, ends(asked[-1]) - max(asked[-1], 1100 if asked[-1] >= 1050 else 0), 100) * audio.RATE), np.float32))
+    video_id = pipeline.index_video(conn, Site(), "1", config.load(), FakeTranscriber, FakeEmbedder)
+    video = db.find_video(conn, "twitch", "1")
+    windows = [tuple(r) for r in conn.execute("SELECT start_s, end_s FROM windows ORDER BY start_s")]
+    assert windows == [(1000, 1050), (1100, 1200), (1200, 1300)]
+    assert video["state"] == "live" and not video["live"]  # it has ended
+    assert db.coverage(conn, video)["percent"] == 83  # 250 of the 300 s that can be fetched
 
 
 def test_older_library_gets_the_new_column(data):

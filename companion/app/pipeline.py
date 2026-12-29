@@ -1,5 +1,6 @@
 """Download, transcribe and store one video. Can be stopped at any time and picks up where it was."""
 import msvcrt
+import threading
 from contextlib import contextmanager
 
 from . import audio, db
@@ -16,15 +17,34 @@ class Busy(RuntimeError):
     pass
 
 
+_lock, _users, _file = threading.Lock(), 0, None
+
+
 @contextmanager
 def only_one():
-    """One indexing job at a time: there is one GPU, and two downloads would write the same file."""
-    with open(data_dir() / "index.lock", "w") as f:
-        try:
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        except OSError:
-            raise Busy("Another video is being transcribed. Wait until it is done.") from None
+    """Only one program at a time: the companion or the command line. The companion itself decides how many videos it does at once."""
+    global _users, _file
+    with _lock:
+        if not _users:
+            _file = _take()
+        _users += 1
+    try:
         yield
+    finally:
+        with _lock:
+            _users -= 1
+            if not _users:
+                _file.close()
+
+
+def _take():
+    f = open(data_dir() / "index.lock", "w")
+    try:
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        f.close()
+        raise Busy("Another video is being transcribed. Wait until it is done.") from None
+    return f
 
 
 def remove(conn, video):
@@ -56,11 +76,14 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
     was_live = db.find_video(conn, site.name, site_id)["live"]
     meta = site.get_metadata(site_id)
     db.update_video(conn, video_id, title=meta.title, channel=meta.channel, duration_s=meta.duration,
-                    published_at=meta.published_at, language=settings.language, live=int(meta.live))
+                    published_at=meta.published_at, language=settings.language, live=int(meta.live and not meta.over))
     db.set_muted(conn, video_id, db.stream_ended(conn, video_id, meta.muted) if was_live and not meta.live else meta.muted)
     at = db.transcribed_until(conn, video_id)
+    if not at and meta.begins:
+        at = meta.begins
+        db.update_video(conn, video_id, starts_s=at)
     source = db.find_video(conn, site.name, site_id)["transcript_source"] or ""
-    if settings.youtube_captions and not source.startswith("whisper"):
+    if settings.youtube_captions and not meta.live and not source.startswith("whisper"):
         captions = site.get_transcript(meta, settings.language)
         if captions:
             _save_captions(conn, video_id, at, meta.duration, *captions, make_embedder(), progress)
@@ -83,12 +106,16 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
         transcriber, embedder = make_transcriber(), make_embedder()
         db.update_video(conn, video_id, transcript_source=transcriber.name)
     while at < total - enough:
-        sound = _live_sound(site, meta, at, folder) if meta.live else audio.decode(path, at, WINDOW)
+        if meta.live:
+            at, sound = _live_sound(site, meta, at, folder)
+        else:
+            sound = audio.decode(path, at, WINDOW)
         if len(sound) == 0:
             raise RuntimeError(f"The audio could not be read from {at:.0f} s")
         end = total
-        if at + WINDOW < total or meta.live and len(sound) > 120 * audio.RATE:  # live: the last sentence is not over
-            sound = sound[:audio.quiet_cut(sound)]
+        if at + WINDOW < total or meta.live:
+            if not meta.live or len(sound) > 120 * audio.RATE:  # live: the last sentence is not over
+                sound = sound[:audio.quiet_cut(sound)]
             end = at + len(sound) / audio.RATE
         segments = transcriber.transcribe(sound)
         progress("transcribing", at / total)  # a chance to stop before saving more
@@ -110,9 +137,11 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
 
 
 def _live_sound(site, meta, at, folder):
+    """The sound from this moment, or from the first moment after it that has any."""
     path, begins = site.get_part(meta, at, WINDOW, folder)
+    at = max(at, begins)
     try:
-        return audio.decode(path, at - begins, WINDOW)
+        return at, audio.decode(path, at - begins, WINDOW)
     finally:
         path.unlink()
 

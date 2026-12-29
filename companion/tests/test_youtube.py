@@ -1,12 +1,13 @@
 import json
 
+import httpx
 import pytest
 import yt_dlp
 from conftest import FakeEmbedder
 from test_api import client, fake, wait_for  # noqa: F401 (fixtures)
 
 from app import config, db, pipeline
-from app.sites import SITES, youtube
+from app.sites import SITES, base, youtube
 from app.sites.base import Metadata, SiteError
 from app.sites.youtube import YouTube, read_captions
 
@@ -82,9 +83,71 @@ def test_empty_answer_is_a_failure(web):
     assert web[1] == ["en", "auto-en-orig"]
 
 
-def test_live_streams_are_refused(monkeypatch):
-    monkeypatch.setattr(YouTube, "_extract", lambda self, video_id: {"live_status": "is_live"})
-    with pytest.raises(SiteError, match="live"):
+# ---------- live streams ----------
+
+SIZE = 4.9  # seconds in a piece; YouTube says 5
+
+
+@pytest.fixture
+def stream(monkeypatch):
+    """1000 pieces, of which 0 to 99 are gone and time jumps 30 s before piece 500."""
+    def times(number):
+        start = number * SIZE + (30 if number >= 500 else 0)
+        return start, start + SIZE
+    asked = []
+
+    def answer(request):
+        number = int(request.url.params.get("sq", 999))
+        asked.append(number)
+        return httpx.Response(200 if number >= 100 else 404, content=f"{number},".encode(), headers={
+            "x-head-seqnum": "999", "x-head-time-millis": str(int(times(999)[0] * 1000))})
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda **k: real(transport=httpx.MockTransport(answer)))
+    monkeypatch.setattr(youtube, "piece_times", lambda piece: times(int(piece.decode().strip(","))))
+    info = {"live_status": "is_live", "title": "T", "channel": "C", "formats": [
+        {"vcodec": "none", "url": "https://x.example/a?b=1", "abr": 50 + i, "target_duration": 5, "is_from_start": True} for i in range(2)]}
+    monkeypatch.setattr(YouTube, "_extract", lambda self, video_id, **options: info)
+    return info, asked, times
+
+
+def test_live_stream(stream, data):
+    meta = YouTube().get_metadata(ID)
+    assert meta.live and not meta.over and meta.begins == 0 and meta.duration == stream[2](999)[0]
+    path, begins = YouTube().get_part(meta, 1000, 100, data)
+    numbers = [int(n) for n in path.read_text().strip(",").split(",")]
+    assert begins == stream[2](numbers[0])[0] <= 1000 < stream[2](numbers[0])[1]
+    assert stream[2](numbers[-1])[1] >= 1100 and len(stream[1]) < 40
+
+
+def test_live_part_stops_where_time_is_missing(stream, data):
+    meta = YouTube().get_metadata(ID)
+    path, begins = YouTube().get_part(meta, 499 * SIZE - 20, 600, data)
+    assert path.read_text().endswith("499,")
+    path, begins = YouTube().get_part(meta, 500 * SIZE + 5, 600, data)  # inside the gap
+    assert begins == 500 * SIZE + 30 and path.read_text().startswith("500,")
+
+
+def test_long_streams_start_where_the_player_can_still_go(stream, monkeypatch):
+    monkeypatch.setattr(youtube, "GO_BACK", 1000)
+    stream[0]["live_status"] = "post_live"
+    meta = YouTube().get_metadata(ID)
+    assert meta.over and meta.begins == meta.duration - 1000
+
+
+def test_waits_when_youtube_refuses_for_a_moment(monkeypatch):
+    answers, waited = [401, 401, 200], []
+    monkeypatch.setattr(base.time, "sleep", waited.append)
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(answers.pop(0))))
+    assert base.fetch(client, "https://x.example").status_code == 200 and waited == [0.5, 2]
+    answers[:] = [404]
+    with pytest.raises(SiteError):
+        base.fetch(client, "https://x.example")
+    assert len(waited) == 2  # what is not there will not come
+
+
+def test_live_stream_without_pieces(stream):
+    stream[0]["formats"] = [{"vcodec": "none", "url": "https://x.example/a.m3u8"}]
+    with pytest.raises(SiteError, match="while it is live"):
         YouTube().get_metadata(ID)
 
 

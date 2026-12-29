@@ -1,5 +1,7 @@
 """How much graphics memory our own programs use right now, as counted by Windows (the same numbers as Task Manager)."""
 import ctypes
+import functools
+import winreg
 from ctypes import wintypes
 
 FORMAT_LARGE = 0x400
@@ -12,6 +14,21 @@ class _Value(ctypes.Structure):
 
 class _Item(ctypes.Structure):
     _fields_ = [("name", wintypes.LPWSTR), ("value", _Value)]
+
+
+@functools.cache
+def total_gb() -> float | None:
+    """The graphics memory of the biggest graphics card in this PC."""
+    most = 0
+    cards = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    for i in range(32):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"{cards}\{i:04}") as card:
+                size = winreg.QueryValueEx(card, "HardwareInformation.qwMemorySize")[0]
+                most = max(most, size if isinstance(size, int) else 0)
+        except OSError:
+            continue
+    return round(most / 1024 ** 3, 1) or None
 
 
 def memory_gb(pids) -> float | None:

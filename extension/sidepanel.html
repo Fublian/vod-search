@@ -12,14 +12,38 @@
     <p id="info"></p>
     <progress id="progress" max="100" aria-label="Transcription progress" hidden></progress>
     <button id="action" hidden></button>
+    <label id="keep-up" class="setting" hidden>
+      <span>Keep up with the stream</span><input type="checkbox">
+      <small id="keep-up-note"></small>
+    </label>
     <p id="error" class="error" role="alert"></p>
   </header>
 
   <div id="tabs" role="tablist">
+    <button role="tab" id="tab-home" aria-controls="home-view" hidden>Start</button>
     <button role="tab" id="tab-search" aria-controls="search-view">Search</button>
     <button role="tab" id="tab-transcript" aria-controls="transcript-view">Transcript</button>
     <button role="tab" id="tab-settings" aria-controls="settings-view">Settings</button>
   </div>
+
+  <main id="home-view" role="tabpanel" aria-labelledby="tab-home" hidden>
+    <h1 id="home-title"></h1>
+    <p id="home-text" class="note"></p>
+    <a class="site" href="https://www.twitch.tv/" target="_blank" rel="noreferrer">
+      <span class="logo twitch" aria-hidden="true">T</span>
+      <span><b>Twitch</b><small>VODs, and live channels that keep VODs</small></span>
+    </a>
+    <a class="site" href="https://www.youtube.com/" target="_blank" rel="noreferrer">
+      <span class="logo youtube" aria-hidden="true">Y</span>
+      <span><b>YouTube</b><small>Videos and live streams</small></span>
+    </a>
+    <h2>How it works</h2>
+    <ol class="note">
+      <li>Open a video. This panel follows the tab you are looking at.</li>
+      <li>Press Transcribe and wait for the first part.</li>
+      <li>Search for a subject and click a result to jump there.</li>
+    </ol>
+  </main>
 
   <main id="search-view" role="tabpanel" aria-labelledby="tab-search">
     <p id="search-empty" class="note">You can search as soon as the first part of a video is transcribed.</p>
@@ -73,32 +97,42 @@
         <button id="find-toggle" hidden></button>
       </div>
     </div>
-    <div id="lines"></div>
-    <p id="transcript-end" class="note"></p>
-    <button id="follow" class="primary" hidden>Back to current line</button>
+    <div id="line-area">
+      <div id="lines"></div>
+      <p id="transcript-end" class="note"></p>
+      <button id="follow" class="primary" hidden>Back to current line</button>
+    </div>
   </main>
 
   <main id="settings-view" role="tabpanel" aria-labelledby="tab-settings" hidden>
-    <h2>AI search</h2>
-    <select id="ai-choose" aria-label="Which AI"></select>
-    <p id="ai-privacy" class="note"></p>
-    <div id="ai-setup"></div>
-    <p id="ai-message" role="status"></p>
+    <section>
+      <h2>AI search</h2>
+      <select id="ai-choose" aria-label="Which AI"></select>
+      <p id="ai-privacy" class="note"></p>
+      <div id="ai-setup"></div>
+      <p id="ai-message" role="status"></p>
+    </section>
     <p id="settings-error" class="error" role="alert"></p>
     <div id="settings-list"></div>
     <button id="settings-reset">Restore recommended settings</button>
-    <h2>Notifications</h2>
-    <p class="note">You get one when a video is ready. If the test shows nothing, turn on Google Chrome in Windows Settings, System, Notifications.</p>
-    <button id="test-notification">Send a test notification</button>
-    <h2>Background program</h2>
-    <p class="note">It does the transcribing and searching. It closes by itself after 30 minutes without use, and starts again when you need it.</p>
-    <button id="stop-program">Close it now</button>
-    <h2>This video</h2>
-    <div id="captions" hidden>
-      <p class="note">This transcript comes from YouTube's captions. Whisper may get names right more often, but uses your graphics card for a while.</p>
-      <button id="again">Transcribe with Whisper instead</button>
-    </div>
-    <button id="remove" disabled>Delete transcript</button>
+    <section id="this-video">
+      <h2>This video</h2>
+      <div id="captions" hidden>
+        <p class="note">This transcript comes from YouTube's captions. Whisper may get names right more often, but uses your graphics card for a while.</p>
+        <button id="again">Transcribe with Whisper instead</button>
+      </div>
+      <button id="remove" disabled>Delete transcript</button>
+    </section>
+    <section>
+      <h2>Notifications</h2>
+      <p class="note">You get one when a video is ready. If the test shows nothing, turn on Google Chrome in Windows Settings, System, Notifications.</p>
+      <button id="test-notification">Send a test notification</button>
+    </section>
+    <section>
+      <h2>Background program</h2>
+      <p class="note">It does the transcribing and searching. It closes by itself after 30 minutes without use, and starts again when you need it.</p>
+      <button id="stop-program">Close it now</button>
+    </section>
   </main>
 
   <footer id="gpu" role="status">

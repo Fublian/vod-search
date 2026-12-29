@@ -79,11 +79,14 @@ def connect(path) -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
-    if "live" not in {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}:  # older libraries
-        try:
-            conn.execute("ALTER TABLE videos ADD COLUMN live INTEGER NOT NULL DEFAULT 0")
-        except sqlite3.OperationalError:
-            pass  # another connection was first
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(videos)")}
+    # live: still going on. starts_s: what was said before this could no longer be fetched.
+    for name, kind in (("live", "INTEGER"), ("starts_s", "REAL")):
+        if name not in columns:  # older libraries
+            try:
+                conn.execute(f"ALTER TABLE videos ADD COLUMN {name} {kind} NOT NULL DEFAULT 0")
+            except sqlite3.OperationalError:
+                pass  # another connection was first
     return conn
 
 
@@ -163,10 +166,10 @@ def coverage(conn, video) -> dict:
     muted = conn.execute("SELECT start_s, end_s FROM muted WHERE video_id=?", (video["id"],)).fetchall()
     done = sum(b - a for a, b in windows)
     muted_done = sum(max(0, min(b, d) - max(a, c)) for a, b in windows for c, d in muted)
-    duration = video["duration_s"] or 0
+    duration = max(0, (video["duration_s"] or 0) - video["starts_s"])
     muted_total = sum(b - a for a, b in muted)
     spoken = done - muted_done
     return {"transcribed_seconds": round(spoken, 1), "duration_seconds": duration,
             "muted_seconds": round(muted_total, 1),
             # Of the audio that can be heard. Rounded down, so 100 means everything.
-            "percent": min(100, int(100 * (spoken + 1) / max(1, duration - muted_total)))}
+            "percent": min(100, int(100 * (spoken + 1) / max(1, duration - muted_total))) if done else 0}

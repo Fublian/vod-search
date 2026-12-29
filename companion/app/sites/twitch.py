@@ -1,6 +1,4 @@
 import re
-import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import urljoin
 
@@ -8,7 +6,7 @@ import httpx
 import yt_dlp
 from yt_dlp.extractor.twitch import TwitchBaseIE
 
-from .base import Metadata, Quiet, Site, SiteError
+from .base import Metadata, Quiet, Site, SiteError, fetch_all, save_part
 
 VOD = re.compile(r"(?:https?://)?(?:www\.|m\.)?twitch\.tv/(?:videos|[^/?#]+/v(?:ideo)?)/(\d{1,20})(?:[/?#].*)?")
 
@@ -98,22 +96,10 @@ class Twitch(Site):
         wanted = [p for p in wanted if p[3] == wanted[0][3]]  # the rest needs another header: next time
         if not wanted:
             raise SiteError("Twitch does not have this part of the stream yet")
-        folder.mkdir(parents=True, exist_ok=True)
-
-        def fetch(address):
-            for attempt in range(4):
-                try:
-                    return client.get(address).raise_for_status().content
-                except httpx.HTTPError:
-                    time.sleep(attempt + 0.5)
-            raise SiteError("A part of the stream could not be downloaded. Try again.")
-
-        with httpx.Client(timeout=30) as client, ThreadPoolExecutor(8) as pool:
-            header = [wanted[0][3]] if wanted[0][3] else []
-            pieces = list(pool.map(fetch, header + [p[2] for p in wanted]))
-        path = folder / "live-part.mp4"
-        path.write_bytes(b"".join(pieces))
-        return path, wanted[0][0]
+        header = [wanted[0][3]] if wanted[0][3] else []
+        with httpx.Client(timeout=30) as client:
+            pieces = fetch_all(client, header + [p[2] for p in wanted])
+        return save_part(folder, pieces), wanted[0][0]
 
     def get_audio(self, video_id, folder, progress):
         folder.mkdir(parents=True, exist_ok=True)

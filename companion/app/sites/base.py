@@ -1,5 +1,10 @@
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import httpx
 
 
 class Quiet:
@@ -12,6 +17,33 @@ class SiteError(Exception):
     """A problem with the video or site, worded for the user."""
 
 
+WAITS = (0.5, 2, 5, 10, 15)  # seconds before trying again. YouTube refuses for a moment (401) after many requests
+
+
+def fetch(client, address) -> httpx.Response:
+    for wait in (*WAITS, None):
+        try:
+            return client.get(address).raise_for_status()
+        except httpx.HTTPError as e:
+            missing = isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (404, 410)
+            if missing or wait is None:
+                break
+            time.sleep(wait)
+    raise SiteError("A part of the stream could not be downloaded. Try again.")
+
+
+def fetch_all(client, addresses) -> list[bytes]:
+    with ThreadPoolExecutor(8) as pool:
+        return list(pool.map(lambda a: fetch(client, a).content, addresses))
+
+
+def save_part(folder, pieces) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"live-{uuid.uuid4().hex}.mp4"
+    path.write_bytes(b"".join(pieces))
+    return path
+
+
 @dataclass
 class Metadata:
     title: str
@@ -20,6 +52,8 @@ class Metadata:
     published_at: str | None = None
     muted: list = field(default_factory=list)  # (start, end) in seconds
     live: bool = False                         # still going on: get_part instead of get_audio
+    over: bool = False                         # a live video that has ended, but is not a normal video yet
+    begins: float = 0.0                        # of a live video, the earliest moment that can be fetched
     parts: list = field(default_factory=list)  # of a live video, what get_part needs
     captions: dict | None = None               # what get_transcript needs, if the site has captions
 
@@ -49,7 +83,9 @@ class Site:
         raise NotImplementedError
 
     def get_part(self, meta: Metadata, start: float, length: float, folder: Path) -> tuple[Path, float]:
-        """A piece of a live video that has start in it, and the time at which that piece begins."""
+        """A piece of a live video that has start in it, and the time at which that piece begins.
+
+        It begins later than start if there is nothing at start. It may be shorter than length."""
         raise NotImplementedError
 
     def chat_command(self, video_id: str, target: Path) -> list[str] | None:

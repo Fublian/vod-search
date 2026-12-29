@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 3 (YouTube) are built, plus live Twitch streams from Phase 4. Waiting for the user to try YouTube and live streams.
+**Current state:** Phases 1 to 3 (YouTube) are built, plus live streams on Twitch and YouTube from Phase 4. The user tried YouTube videos and live Twitch: both work. Waiting for the user to try YouTube live, Keep up and the new look.
 Left: Kick (Phase 4), and test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -43,7 +43,13 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - Call the companion from the side panel page, never from a content script.
 - The launcher replies to one message and exits. Only protocol bytes may go to stdout.
 
+**Panel look**
+- Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
+- On pages without a video, the panel shows the Start tab and does not start the companion.
+- A setting for one site belongs in that site's section (`config.py`).
+
 **Transcription**
+- One video at a time by default (`at_once`). Measured: 40 minutes of audio took 26 s one by one and 29 s two at once, with 4.6 and 7.5 GB of graphics memory in use in total.
 - Whisper runs in its own process (`transcribe/worker.py`) that ends when the queue is empty. Unloading inside the companion left 140 MB of graphics memory in use. The user games on this PC: the panel must always show whether the graphics card is in use.
 - Batched faster-whisper needs `without_timestamps=False`, or jumps are imprecise. Keep voice detection on.
 - Twitch audio files can have a clock that does not start at 0, so ffprobe's duration is too long (62 s in one test), and its `-read_intervals` sometimes returns nothing. Use `audio.seconds()`; `ffmpeg -ss` before `-i` already lands correctly.
@@ -64,13 +70,21 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - It only adds passages for the AI to read, and a separate "Only in chat" list. Failures are shown as a note and nothing else.
 
 **YouTube** (`sites/youtube.py`)
-- Captions first (json3, with word times): seconds, no graphics card. Whisper when there are none, or when the user asks for it under Settings > This video. Live videos and chat are not supported.
+- Captions first (json3, with word times): seconds, no graphics card. Whisper when there are none, or when the user asks for it under Settings > This video. Chat is not supported.
 - During an advertisement the player shows the ad's time, so the panel does not jump then and says so.
 
-**Live Twitch streams**
+**Live streams, both sites**
+- New parts are added when the user presses **Get the newest part**, or by **Keep up with the stream** (off by default). Keep up lives in memory only (`Jobs.following`) and stops when the stream ends, after 3 failures, after `live_hours`, or when the stream is no longer open in a browser tab: `background.ts` says every 30 s that it is. Never make it survive a restart.
+
+**Live YouTube** (`sites/youtube.py`)
+- Audio comes in numbered pieces (`&sq=N`) through yt-dlp's `live_from_start` formats. They are not exactly as long as YouTube says, so times are read from inside the pieces. Checked: 0 ms off.
+- The player goes back 12 hours at most, so that is where a longer stream starts (`starts_s`).
+- In streams over 12 hours `video.currentTime` has another zero point than `movie_player.getCurrentTime()`. Only the latter is the time since the start, and only scripts in the page's own world can ask it.
+- YouTube answers 401 for a moment after many requests. Wait and try again (`fetch`); do not download with more than 8 at a time.
+
+**Live Twitch**
 - A live stream is searched through its unfinished VOD, about 10 s behind. `Twitch.live_vod` asks whether the channel is live and has one; the panel says so when it does not.
 - Only new pieces are fetched (`get_part`). They must be joined with the header that belongs to them.
-- New parts are added when the user presses **Get the newest part**, never by themselves, because that uses the graphics card.
 - The player on a channel page cannot go back, so a click opens the VOD at that time.
 
 **Search results**

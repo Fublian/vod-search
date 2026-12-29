@@ -16,7 +16,9 @@ $("settings-reset").onclick = () => void updateSettings(api.resetSettings);
 function show(settings: Setting[]) {
   const parts: HTMLElement[] = [];
   for (const group of new Set(settings.map((s) => s.group))) {
-    parts.push(element("h2", "", group), ...settings.filter((s) => s.group === group).map(row));
+    const section = element("section");
+    section.append(element("h2", "", group), ...settings.filter((s) => s.group === group).map(row));
+    parts.push(section);
   }
   $("settings-list").replaceChildren(...parts);
 }

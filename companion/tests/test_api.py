@@ -162,10 +162,11 @@ def test_graphics_card_is_free_when_done(client, fake):
     wait_for(client, "ready")
     for _ in range(100):
         status = client.get("/v1/status").json()
-        if status["active"] is None:
+        if not status["active"]:
             break
         time.sleep(0.02)
-    assert status == {"gpu_in_use": False, "used_for": None, "gpu_gb": 0, "active": None, "queued": 0}
+    status.pop("gpu_total_gb")  # of this PC
+    assert status == {"gpu_in_use": False, "used_for": None, "gpu_gb": 0, "active": [], "queued": 0, "at_once": 1}
     assert fake.closed
 
 
@@ -194,3 +195,14 @@ def test_channel_page(client, monkeypatch):
     monkeypatch.setattr(SITES["twitch"], "live_vod", lambda login: asked.append(login) or (True, "123"))
     assert client.get("/v1/twitch/Some_Channel").json() == {"live": True, "id": "123"} and asked == ["some_channel"]
     assert client.get("/v1/twitch/bad-name").status_code == 400
+
+
+def test_only_live_streams_can_be_kept_up_with(client, conn, fake):
+    key = {"site": "twitch", "id": "1"}
+    assert client.put("/v1/live", json={**key, "on": True}).status_code == 409
+    fake.go.set()
+    client.post("/v1/videos", json=key)
+    wait_for(client, "ready")
+    assert client.put("/v1/live", json={**key, "on": True}).status_code == 409
+    assert client.post("/v1/live/seen", json=key).json() == {"keep_up": False}
+    assert client.put("/v1/live", json={**key, "on": False}).json()["keep_up"] is False

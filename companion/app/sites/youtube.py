@@ -1,16 +1,20 @@
+import io
 import json
 import re
 from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
 
+import av
+import httpx
 import yt_dlp
 
 from .. import db
-from .base import Metadata, Quiet, Site, SiteError
+from .base import Metadata, Quiet, Site, SiteError, fetch, fetch_all, save_part
 
 ID = re.compile(r"[A-Za-z0-9_-]{11}")
 AUDIO = {".webm", ".m4a", ".mp4", ".opus", ".ogg", ".mp3"}
 LONGEST = 16   # words in a sentence we make from captions without punctuation
+GO_BACK = 12 * 3600  # seconds that the player can go back in a live stream
 PAUSE = 1.2    # seconds of silence that end a sentence
 
 
@@ -59,6 +63,14 @@ def read_captions(data: dict) -> list[db.Segment]:
     return segments
 
 
+def piece_times(piece: bytes) -> tuple[float, float]:
+    """When a piece of a live stream starts and ends, on the clock of the stream."""
+    with av.open(io.BytesIO(piece)) as file:
+        stream = file.streams.audio[0]
+        packets = [(p.pts, p.duration or 0) for p in file.demux(stream) if p.pts is not None]
+        return (float(min(a for a, _ in packets) * stream.time_base), float(max(a + b for a, b in packets) * stream.time_base))
+
+
 class YouTube(Site):
     name = "youtube"
 
@@ -95,15 +107,73 @@ class YouTube(Site):
             raise SiteError(f"YouTube: {message[:300]}") from e
 
     def get_metadata(self, video_id):
-        info = self._extract(video_id)
-        if info.get("live_status") in ("is_live", "is_upcoming", "post_live") or not info.get("duration"):
-            raise SiteError("This stream is live or still being processed by YouTube. Try again later.")
+        info = self._extract(video_id, live_from_start=True)
+        status = info.get("live_status")
+        if status in ("is_live", "post_live"):
+            return self._live_metadata(video_id, info)
+        if not info.get("duration"):
+            raise SiteError("YouTube does not say how long this video is, so it cannot be transcribed.")
         published = info.get("timestamp")
         return Metadata(
             title=info.get("title") or video_id, channel=info.get("channel") or info.get("uploader") or "",
             duration=float(info["duration"]),
             published_at=datetime.fromtimestamp(published, timezone.utc).isoformat() if published else None,
             captions=info)
+
+    def _live_metadata(self, video_id, info):
+        """The sound of a live stream comes in numbered pieces of a few seconds, from the start of the stream."""
+        found = [f for f in info.get("formats") or [] if f.get("is_from_start") or f.get("target_duration")]
+        found = [f for f in found if f.get("vcodec") == "none" and f.get("url")]
+        if not found:
+            raise SiteError("This stream cannot be opened from the start, so it cannot be transcribed while it is live.")
+        best = max(found, key=lambda f: f.get("abr") or f.get("tbr") or 0)
+        try:
+            with self._client(best) as client:
+                head = fetch(client, best["url"]).headers
+            newest, until = int(head["x-head-seqnum"]), int(head["x-head-time-millis"]) / 1000
+        except (SiteError, LookupError, ValueError):
+            raise SiteError("YouTube did not say how far this stream is. Try again.") from None
+        started = info.get("release_timestamp") or info.get("timestamp")
+        return Metadata(
+            title=info.get("title") or video_id, channel=info.get("channel") or info.get("uploader") or "", duration=until,
+            published_at=datetime.fromtimestamp(started, timezone.utc).isoformat() if started else None,
+            live=True, over=info["live_status"] == "post_live", begins=max(0.0, until - GO_BACK), parts=[best, newest])
+
+    @staticmethod
+    def _client(source):
+        return httpx.Client(timeout=30, follow_redirects=True, headers=source.get("http_headers") or {})
+
+    def get_part(self, meta, start, length, folder):
+        """Pieces are not exactly as long as YouTube says, so we look at the times inside them."""
+        source, newest = meta.parts
+        size = source.get("target_duration") or 5
+
+        def address(number):
+            return f"{source['url']}&sq={number}"
+
+        with self._client(source) as client:
+            number, tried = max(0, newest - int((meta.duration - start) / size)), {}
+            while number not in tried and len(tried) < 40:
+                tried[number] = begins, ends = piece_times(fetch(client, address(number)).content)
+                if begins <= start < ends:
+                    break
+                step = 1 + int((start - ends) / size) if start >= ends else -1 - int((begins - start) / size)
+                number = min(newest, max(0, number + step))
+            else:  # nothing at this moment, so the first piece after it
+                later = [n for n, (begins, _) in tried.items() if begins > start]
+                if not later:
+                    raise SiteError("YouTube does not have this part of the stream yet")
+                number = min(later)
+            pieces = fetch_all(client, [address(n) for n in range(number, min(newest, number + int(length / size) + 1) + 1)])
+        begins, until = piece_times(pieces[0])
+        whole = 1
+        for piece in pieces[1:]:  # stop where time is missing, or everything after it would be too early
+            a, b = piece_times(piece)
+            if abs(a - until) > 0.3:
+                break
+            until = b
+            whole += 1
+        return save_part(folder, pieces[:whole]), begins
 
     def get_transcript(self, meta, language):
         """Captions the maker wrote are best. Automatic ones only in the language that is spoken: the rest are translations."""

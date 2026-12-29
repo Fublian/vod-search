@@ -4,7 +4,7 @@ import { $, clock, element } from "./dom.js";
 
 interface Row { start: number; text: string; button: HTMLButtonElement }
 
-const view = $("transcript-view");
+const view = $("line-area");
 const list = $("lines");
 const followButton = $("follow");
 
@@ -65,6 +65,7 @@ export function add(t: Transcript) {
   }
   $("find").hidden = false;
   if (words.length) find(findText.value);
+  else countLines();
 }
 
 export const isEmpty = () => rows.length === 0;
@@ -121,6 +122,8 @@ let filtering = false; // only the matching lines are visible
 
 const plain = (text: string) => text.toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim();
 
+const countLines = () => { $("find-count").textContent = `${rows.length.toLocaleString("en")} lines`; };
+
 /** Lines with all the words, and places where the words run on into the next line. */
 function find(text: string) {
   const wanted = plain(text);
@@ -145,7 +148,8 @@ function find(text: string) {
     });
     for (const i of matches) highlight(rows[i], words);
   }
-  $("find-count").textContent = !words.length ? "" : count === 1 ? "1 match" : `${count} matches`;
+  if (words.length) $("find-count").textContent = count === 1 ? "1 match" : `${count} matches`;
+  else countLines();
   showMatches(words.length > 0);
 }
 
@@ -189,7 +193,6 @@ view.addEventListener("pointerdown", (e) => {
   if (e.target === view) setFollowing(false); // the scroll bar
 });
 view.addEventListener("keydown", (e) => {
-  if (e.target === findText) return;
   if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", "Tab"].includes(e.key)) setFollowing(false);
 });
 followButton.onclick = () => {

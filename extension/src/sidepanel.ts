@@ -5,7 +5,7 @@ import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
-import { getTime, link, parseChannel, parseUrl, seek } from "./sites.js";
+import { getTime, link, parseChannel, parseUrl, seek, siteName } from "./sites.js";
 
 let tabId: number | undefined;
 let current: VideoKey | null | undefined; // undefined until the first look at the tab
@@ -21,9 +21,11 @@ const hasText = (v: Video | null) => (v?.coverage?.transcribed_seconds ?? 0) > 0
 
 // ---------- tabs ----------
 
-const TABS = ["search", "transcript", "settings"] as const;
+const TABS = ["home", "search", "transcript", "settings"] as const;
 type Tab = (typeof TABS)[number];
 let tab: Tab = "search";
+let previous: Tab = "search"; // the start page took its place
+const openTabs = () => TABS.filter((t) => !$(`tab-${t}`).hidden);
 
 function openTab(name: Tab) {
   tab = name;
@@ -32,6 +34,8 @@ function openTab(name: Tab) {
     $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
     $(`tab-${t}`).tabIndex = t === name ? 0 : -1;
   }
+  $("tabs").style.setProperty("--tab", String(openTabs().indexOf(name)));
+  $("tabs").style.setProperty("--tabs", String(openTabs().length));
   if (name === "settings" && !programStopped) {
     void updateSettings();
     void updateAI();
@@ -42,11 +46,24 @@ function openTab(name: Tab) {
   }
 }
 
+/** Without a video there is nothing to search: show what can be opened instead. Settings stay. */
+function showHome(url: string | undefined, on: boolean) {
+  $("tab-home").hidden = !on;
+  $("tab-search").hidden = $("tab-transcript").hidden = on;
+  $("this-video").hidden = on;
+  const site = siteName(url);
+  $("home-title").textContent = site ? `Open a video on ${site}` : "This page has no video to search";
+  $("home-text").textContent = site ? "Choose a video or a live stream, and it appears here." : "VOD Search works on these sites:";
+  if (on && tab !== "settings" && tab !== "home") previous = tab;
+  openTab(tab === "settings" ? tab : on ? "home" : tab === "home" ? previous : tab);
+}
+
 for (const t of TABS) $(`tab-${t}`).onclick = () => openTab(t);
 $("tabs").onkeydown = (e) => {
   const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
   if (!step) return;
-  openTab(TABS[(TABS.indexOf(tab) + step + TABS.length) % TABS.length]!);
+  const tabs = openTabs();
+  openTab(tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length]!);
   $(`tab-${tab}`).focus();
 };
 
@@ -59,8 +76,10 @@ async function followBrowser() {
   tabId = active?.id;
   const sameChannel = login === channel;
   channel = login;
+  if (!key && !login) showHome(active?.url, true);
   if (login ? sameChannel && current !== undefined : current !== undefined && (key ? isCurrent(key) : current === null && sameChannel)) return;
-  startWith(key, login ? "Looking for the VOD of this stream..." : "Open a Twitch VOD or YouTube video to search in it.");
+  if (key || login) showHome(active?.url, false);
+  startWith(key, login ? "Looking for the VOD of this stream..." : "");
   if (login) await findLive(login);
   else if (key) await refresh();
 }
@@ -134,42 +153,46 @@ function showProblem(text: string, button: string) {
 }
 
 function show(next: Video) {
-  const before = video;
+  const old = video;
   video = next;
   const working = api.isWorking(next.state);
-  if (before && api.isWorking(before.state) && !working) void tellBackground({ type: "check" });
+  if (old && api.isWorking(old.state) && !working) void tellBackground({ type: "check" });
 
   $("title").textContent = next.title ?? "VOD Search";
   const c = next.coverage;
-  const about = [next.channel, c?.duration_seconds ? clock(c.duration_seconds) : ""].filter(Boolean).join(", ");
+  const live = next.live || next.state === "live"; // it has no length yet
+  const about = [next.channel, c?.duration_seconds && !live ? clock(c.duration_seconds) : ""].filter(Boolean).join(", ");
   const percent = c?.percent ?? 0;
   const states: Record<api.State, string> = {
     not_indexed: next.site === "youtube"
       ? "Not transcribed yet. This takes seconds if the video has captions, otherwise about a minute per hour."
       : "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
-    queued: "Waiting for another video to finish",
+    queued: next.ahead ? `In the queue. ${next.ahead} video${next.ahead === 1 ? " is" : "s are"} before this one` : "Starting...",
     downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%`,
     transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%`,
     ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
-    live: `Live. Transcribed up to ${clock(next.until ?? 0)}`,
+    live: `${next.live ? "Live" : "Ended, but YouTube is still working on it"}. Transcribed up to ${clock(next.until ?? 0)}`,
     failed: "Transcription failed",
     cancelled: percent ? `Stopped at ${percent}%` : "Stopped",
   };
-  $("info").textContent = [about, states[next.state]].filter(Boolean).join(" - ");
+  const updating = next.keep_up && working && hasText(next); // say the same as between two updates
+  $("info").textContent = [about, updating ? `${states.live}, updating...` : states[next.state]].filter(Boolean).join(" - ");
   $("error").textContent = next.state === "failed" ? next.error ?? "" : "";
   showControls(next);
   clearTimeout(poll);
   const chatBusy = next.chat?.state === "downloading" || next.chat?.state === "waiting";
-  if (working || chatBusy) poll = setTimeout(() => void refresh(), working ? 1000 : 3000);
+  if (working || chatBusy || next.keep_up) poll = setTimeout(() => void refresh(), working ? 1000 : 3000);
   $("chat-note").textContent = !hasText(next) ? "" : next.chat?.state === "failed" ? "The chat could not be downloaded, so it is not used as a hint."
     : chatBusy ? `Downloading the chat as an extra hint, ${Math.round(next.chat!.progress * 100)}%.` : "";
-  const chatArrived = before?.chat && before.chat.state !== "ready" && next.chat?.state === "ready";
+  const chatArrived = old?.chat && old.chat.state !== "ready" && next.chat?.state === "ready";
 
-  const grew = (c?.transcribed_seconds ?? 0) > (before?.coverage?.transcribed_seconds ?? 0);
+  const grew = (c?.transcribed_seconds ?? 0) > (old?.coverage?.transcribed_seconds ?? 0);
   if (grew) void loadTranscript();
-  if (hasText(next) && !hasText(before)) void restoreSearch(next);
+  if (hasText(next) && !hasText(old)) void restoreSearch(next);
   else if (grew && !working || chatArrived) void searchAgain(); // now with everything
 }
+
+const minutes = (seconds: number) => (seconds < 60 ? "less than a minute" : `${Math.round(seconds / 60)} min`);
 
 function showControls(v: Video | null) {
   const working = v !== null && api.isWorking(v.state);
@@ -178,9 +201,14 @@ function showControls(v: Video | null) {
   $("search-empty").hidden = hasText(v);
   $("transcript-empty").hidden = hasText(v);
   $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
+  $("keep-up").hidden = !v?.live || !hasText(v);
+  $("keep-up").querySelector("input")!.checked = v?.keep_up === true;
+  $("keep-up-note").textContent = !v?.keep_up ? "Adds what is said by itself. Uses the graphics card for a moment each time."
+    : `${working ? "Updating now" : `Next update in ${minutes(v.next_update ?? 0)}`}. Stops when the stream ends or you leave it.`;
   $("captions").hidden = v?.state !== "ready" || !v.source?.startsWith("youtube");
   const c = v?.coverage;
   $("transcript-end").textContent = !hasText(v) ? "" : v?.state === "ready" ? "End of the transcript"
+    : v?.keep_up ? "The stream goes on. What is said next is added by itself."
     : v?.state === "live" ? "The stream goes on. Press Get the newest part to add what was said since."
     : `The rest has not been transcribed yet (${c?.percent ?? 0}% done).`;
 
@@ -195,9 +223,28 @@ function showControls(v: Video | null) {
   if (!v) return;
   action.className = working ? "" : "primary";
   action.textContent = working ? "Stop"
-    : v.state === "not_indexed" ? "Transcribe" : v.state === "cancelled" ? "Continue" : v.state === "live" ? "Get the newest part" : "Try again";
+    : v.state === "not_indexed" ? transcribeLabel() : v.state === "cancelled" ? "Continue" : v.state === "live" ? "Get the newest part" : "Try again";
   action.onclick = () => void run(action, working ? stop : transcribe);
 }
+
+/** Others that are being transcribed do not stop when you look at another tab. This one then waits for its turn. */
+let status: Status | null = null;
+const transcribeLabel = () => (status && status.active.length + status.queued >= status.at_once ? "Add to the queue" : "Transcribe");
+
+$("keep-up").querySelector("input")!.onchange = (event) => {
+  const box = event.target as HTMLInputElement, key = current, login = channel;
+  if (!key) return;
+  void (async () => {
+    try {
+      const next = await api.keepUp(key, box.checked);
+      void tellBackground({ type: "keep up", key, login, on: box.checked });
+      if (isCurrent(key)) show(next);
+    } catch (e) {
+      box.checked = !box.checked;
+      $("error").textContent = message(e);
+    }
+  })();
+};
 
 /** Runs what a button does, with the button switched off until it is done. */
 async function run(button: HTMLButtonElement, work: () => Promise<void>) {
@@ -515,7 +562,7 @@ async function followPlayer() {
   if (tab === "transcript" && !channel && document.visibilityState === "visible" && current && tabId !== undefined
       && !transcript.isEmpty()) {
     const key = current;
-    const seconds = await getTime(tabId).catch(() => null); // the page may be loading
+    const seconds = await getTime(tabId, key).catch(() => null); // the page may be loading
     if (seconds !== null && isCurrent(key)) transcript.setTime(seconds);
   }
   setTimeout(() => void followPlayer(), 300);
@@ -523,27 +570,31 @@ async function followPlayer() {
 
 // ---------- the graphics card ----------
 
-let watching = "";
+let watching = new Set<string>();
 
 async function showStatus() {
-  const status = await api.peekStatus();
+  status = await api.peekStatus();
   const busy = status?.gpu_in_use === true;
   $("gpu").className = busy ? "busy" : "";
   $("gpu-text").textContent = describe(status);
   $<HTMLButtonElement>("stop-program").disabled = status === null;
   $("stop-program").textContent = status === null ? "It is closed" : "Close it now";
   // Keep the icon up to date, also for a video that continued by itself.
-  const active = status?.active ? name(status.active) : "";
-  if (active && active !== watching) void tellBackground({ type: "watch", key: status!.active });
-  watching = active;
+  const active = status?.active ?? [];
+  for (const key of active) if (!watching.has(name(key))) void tellBackground({ type: "watch", key });
+  watching = new Set(active.map(name));
+  if (video?.state === "not_indexed") $("action").textContent = transcribeLabel();
 }
 
 function describe(status: Status | null): string {
   if (!status) return "Graphics card: not used, program is closed";
   if (status.gpu_in_use) {
-    return `Graphics card: ${status.gpu_gb ? `${status.gpu_gb.toFixed(1)} GB ` : ""}in use, ${status.used_for === "ai" ? "AI search" : "transcribing"}`;
+    const { gpu_gb: used, gpu_total_gb: total } = status;
+    const amount = !used ? "in use" : total ? `${used.toFixed(1)} of ${total.toFixed(0)} GB in use (${Math.round(100 * used / total)}%)` : `${used.toFixed(1)} GB in use`;
+    const other = status.active.length > 0 && !status.active.some((key) => isCurrent(key));
+    return `Graphics card: ${amount}, ${status.used_for === "ai" ? "AI search" : other ? "transcribing another video" : "transcribing"}`;
   }
-  if (status.active) return "Graphics card: not used yet, downloading";
+  if (status.active.length) return "Graphics card: not used yet, downloading";
   return "Graphics card: not used by VOD Search";
 }
 
@@ -562,7 +613,6 @@ $("test-notification").onclick = () => void tellBackground({ type: "test" });
 
 // ---------- start ----------
 
-openTab("search");
 chrome.tabs.onActivated.addListener(() => void followBrowser());
 chrome.tabs.onUpdated.addListener((id, change) => {
   if (id === tabId && (change.url || change.status)) void followBrowser();

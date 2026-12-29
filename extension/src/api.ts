@@ -14,7 +14,9 @@ export type State =
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
   source?: string | null; // "whisper:turbo", "youtube:auto" or "youtube:captions"
-  progress?: number; coverage?: Coverage; until?: number; // seconds transcribed so far
+  progress?: number; ahead?: number; // videos that are done before this one
+  live?: boolean; keep_up?: boolean; next_update?: number | null; // seconds
+  coverage?: Coverage; until?: number; // seconds transcribed so far
   chat?: { state: "none" | "waiting" | "downloading" | "ready" | "failed"; progress: number };
 }
 
@@ -58,7 +60,8 @@ export interface Line { start: number; end: number; text: string }
 
 export interface Transcript { lines: Line[]; muted: [number, number][]; last: number; transcribed_until: number }
 
-export interface Status { gpu_in_use: boolean; used_for: "ai" | "transcribing" | null; gpu_gb: number | null; active: VideoKey | null; queued: number }
+export interface Status { gpu_in_use: boolean; used_for: "ai" | "transcribing" | null; gpu_gb: number | null; gpu_total_gb: number | null;
+  active: VideoKey[]; queued: number; at_once: number }
 
 interface Connection { port: number; token: string }
 
@@ -108,12 +111,14 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
 }
 
 /** Asks without ever starting the companion. null means it is not running. */
-async function peek<T>(path: string): Promise<T | null> {
+async function peek<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
   const { connection: made } = await chrome.storage.session.get("connection") as { connection?: Connection };
   if (!made) return null;
   try {
     const response = await fetch(`http://127.0.0.1:${made.port}${path}`, {
-      headers: { Authorization: `Bearer ${made.token}` },
+      method,
+      headers: { Authorization: `Bearer ${made.token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : null,
     });
     return response.ok ? await response.json() as T : null;
   } catch {
@@ -129,6 +134,11 @@ export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));
 /** again: throw the transcript away and use speech recognition instead of captions. */
 export const transcribe = (key: VideoKey, again = false) =>
   call<Video>("POST", "/v1/videos", { site: key.site, id: key.id, again });
+/** Brings a live stream up to date by itself, until it ends or is no longer open in a tab. */
+export const keepUp = (key: VideoKey, on: boolean) => call<Video>("PUT", "/v1/live", { site: key.site, id: key.id, on });
+/** For the background script, which never starts the companion. */
+export const stopKeepingUp = ({ site, id }: VideoKey) => peek<Video>("/v1/live", "PUT", { site, id, on: false });
+export const stillOpen = ({ site, id }: VideoKey) => peek<{ keep_up: boolean }>("/v1/live/seen", "POST", { site, id });
 export const cancelOrRemove = (key: VideoKey) => call<Video>("DELETE", path(key));
 export const search = (key: VideoKey, query: string) =>
   call<SearchResponse>("POST", "/v1/search", { site: key.site, id: key.id, query });
