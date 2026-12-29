@@ -41,9 +41,10 @@ function draw(ai: AI) {
   shown ||= ai.active;
   const p = ai.providers.find((one) => one.id === shown)!;
   choose.replaceChildren(...ai.providers.map((one) =>
-    new Option(one.label + (one.id === ai.active && one.ready ? " - in use" : one.ready ? " - ready" : ""), one.id, false, one.id === shown)));
+    new Option((one.id === "local" ? `Local AI on this PC (${ai.local.model})` : one.label)
+      + (one.id === ai.active && one.ready ? " - selected" : one.ready ? " - ready" : ""), one.id, false, one.id === shown)));
   $("ai-privacy").textContent = p.private
-    ? "Free, and nothing leaves this PC. Uses about 4 GB of graphics memory, only while it searches."
+    ? `${ai.local.model} is a small, open language model made by Alibaba. It runs on your graphics card with the program llama.cpp. Free, and nothing leaves this PC. Uses about 4 GB of graphics memory, only while it searches.`
     : "Parts of the transcript are sent to this company, and it may charge you for each search. Doesn't use your graphics card.";
   if (p.id === "custom") {
     $("ai-privacy").textContent = "For a program on this PC, or any service that works like OpenAI. Such a program may keep using graphics memory after a search; VOD Search cannot stop it.";
