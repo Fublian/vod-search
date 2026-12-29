@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current phase: 0** (prove the risky parts, throwaway code in `phase0/`).
+**Phase 0 is done** (throwaway code in `phase0/`, results below). Next: Phase 1, not started.
 Work on one phase at a time. Do not start the next one until the user has reported results.
 
 ## Environment
@@ -34,3 +34,12 @@ Work on one phase at a time. Do not start the next one until the user has report
 - Timestamps and quotes come from the database only. Reject segment IDs the model was not given.
 - Always state coverage: "No match in the 92% that has been transcribed", never "not discussed".
 - Chat is a hint, never proof. A chat failure never fails a job. If AI fails, show Text results.
+
+## Phase 0 results (2026-12-29, Chrome 159)
+- Native messaging starts the companion; it survives closing the panel and Chrome (`CREATE_BREAKAWAY_FROM_JOB` is allowed).
+- The side panel can call `127.0.0.1:8765` directly. Chrome sends no `Origin` header, so accept a missing one, but reject a wrong one.
+- Setting `video.currentTime` seeks the Twitch player, also after switching VOD without a reload.
+- Transcript times were within 0.6 s of the player across a 5h 13m VOD with 18 minutes muted. No drift.
+- Audio download of a 5-hour VOD: 22 s and 70 s.
+- faster-whisper turbo, float16, 10-minute clip of that VOD: batch 4 / 8 / 16 = 118x / 127x / 132x, using 2.3 / 2.9 / 3.8 GB. A clip with denser speech ran at 81x with batch 8.
+- About 10% of segments were over 10 s (longest 22 s) because they contain pauses. `word_timestamps=True` does not shorten them, but gives each word's time for about 5% less speed.
