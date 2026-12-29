@@ -67,9 +67,11 @@
     <p id="transcript-empty" class="note">The transcript appears here as soon as the first part is transcribed.</p>
     <div id="find" hidden>
       <input id="find-text" type="search" maxlength="100" placeholder="Find in transcript" aria-label="Find in transcript">
-      <span id="find-count" role="status"></span>
-      <button id="find-toggle" hidden></button>
       <button id="download" title="Download the transcript with timestamps (.srt)">Download</button>
+      <div id="find-row">
+        <span id="find-count" role="status"></span>
+        <button id="find-toggle" hidden></button>
+      </div>
     </div>
     <div id="lines"></div>
     <p id="transcript-end" class="note"></p>
