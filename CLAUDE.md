@@ -3,7 +3,8 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Phase 0 is done** (throwaway code in `phase0/`, results below). Next: Phase 1, not started.
+**Current phase: 1.** The command-line version in `companion/` works. Next: HTTP API, launcher and installer, side panel.
+Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
 
 ## Environment
@@ -12,6 +13,16 @@ Work on one phase at a time. Do not start the next one until the user has report
 - Python is 3.13 (the design says 3.12; 3.13 was chosen because it was already installed).
 - Start background Python with `python.exe` and `CREATE_NO_WINDOW`, not `pythonw.exe`: in Python 3.13.0 the venv's `pythonw.exe` opens a terminal window.
 - CUDA libraries come from the `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` packages; their `bin` folders must be on `PATH` before faster-whisper loads.
+
+## Commands
+```
+.\vod index <link>              download and transcribe (continues where it stopped; --again starts over)
+.\vod search <link> "<subject>"
+.\vod list | remove <link> | settings [name value | reset]
+cd companion; ..\.venv\Scripts\python.exe -m pytest -q
+```
+Library, settings and models are in `%LOCALAPPDATA%\vod-search`, not in the repository.
+Settings are defined once in `companion/app/config.py`; their defaults are the recommended values. The side panel must show the same settings through the API.
 
 ## Key rules
 **Security**
@@ -27,7 +38,8 @@ Work on one phase at a time. Do not start the next one until the user has report
 
 **Transcription**
 - Batched faster-whisper needs `without_timestamps=False`, or jumps are imprecise. Keep voice detection on.
-- Twitch audio files can have a clock that does not start at 0, so ffprobe's duration is too long (62 s in one test). Measure first to last packet; `ffmpeg -ss` before `-i` already lands correctly.
+- Twitch audio files can have a clock that does not start at 0, so ffprobe's duration is too long (62 s in one test), and its `-read_intervals` sometimes returns nothing. Use `audio.seconds()`; `ffmpeg -ss` before `-i` already lands correctly.
+- Do not give Whisper `hotwords`, although the design suggests it. With the channel name as a hint, one VOD silently lost 80% of its speech.
 - Decode in windows of about 10 minutes, never the whole file. Commit each window so work can resume.
 
 **Search results**

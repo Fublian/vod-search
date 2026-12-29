@@ -1,0 +1,84 @@
+"""Download, transcribe and store one video. Can be stopped at any time and picks up where it was."""
+import msvcrt
+from contextlib import contextmanager
+
+from . import audio, db
+from .config import data_dir
+from .search.chunk import make_chunks
+from .sites.base import SiteError
+
+WINDOW = 600
+
+
+@contextmanager
+def only_one():
+    """One indexing job at a time: there is one GPU, and two downloads would write the same file."""
+    with open(data_dir() / "index.lock", "w") as f:
+        try:
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise RuntimeError("Another video is being transcribed. Wait until it is done.") from None
+        yield
+
+
+def index_video(conn, site, site_id, settings, make_transcriber, make_embedder, progress=lambda *a: None):
+    """progress(state, fraction). The two make_ functions load the models only when they are needed."""
+    with only_one():
+        video_id = db.add_video(conn, site.name, site_id)
+        if db.find_video(conn, site.name, site_id)["state"] == "ready":
+            return video_id
+        try:
+            _index(conn, site, site_id, video_id, settings, make_transcriber, make_embedder, progress)
+        except KeyboardInterrupt:
+            db.update_video(conn, video_id, state="cancelled")
+            raise
+        except Exception as e:
+            db.update_video(conn, video_id, state="failed", error=str(e))
+            raise
+        return video_id
+
+
+def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embedder, progress):
+    db.update_video(conn, video_id, state="downloading", error=None)
+    progress("downloading", 0)
+    meta = site.get_metadata(site_id)
+    db.update_video(conn, video_id, title=meta.title, channel=meta.channel, duration_s=meta.duration,
+                    published_at=meta.published_at, language=settings.language)
+    db.set_muted(conn, video_id, meta.muted)
+    path = site.get_audio(site_id, data_dir() / "audio", lambda f: progress("downloading", f))
+
+    total = audio.seconds(path)
+    if abs(total - meta.duration) > 10:
+        path.unlink()  # so the next try downloads it again
+        raise SiteError(f"The audio is {total:.0f} s long but the video is {meta.duration:.0f} s. "
+                        "Timestamps would be wrong, so it was not transcribed. Try again.")
+
+    db.update_video(conn, video_id, state="transcribing", duration_s=round(total, 1))
+    at = db.transcribed_until(conn, video_id)
+    progress("transcribing", at / total)
+    if at < total - 1:
+        transcriber, embedder = make_transcriber(), make_embedder()
+        db.update_video(conn, video_id, transcript_source=transcriber.name)
+    while at < total - 1:
+        sound = audio.decode(path, at, WINDOW)
+        if len(sound) == 0:
+            raise RuntimeError(f"The audio could not be read from {at:.0f} s")
+        end = total
+        if at + WINDOW < total:
+            sound = sound[:audio.quiet_cut(sound)]
+            end = at + len(sound) / audio.RATE
+        segments = transcriber.transcribe(sound)
+        for s in segments:
+            s.start, s.end = round(s.start + at, 2), round(s.end + at, 2)
+            s.words = [(round(a + at, 2), round(b + at, 2), w) for a, b, w in s.words]
+        spans = make_chunks(segments)
+        vectors = embedder.passages([" ".join(s.text for s in segments[a:b + 1]) for a, b in spans]) if spans else []
+        db.save_window(conn, video_id, at, end, segments,
+                       [(a, b, v) for (a, b), v in zip(spans, vectors)], embedder.name)
+        at = end
+        progress("transcribing", at / total)
+
+    db.update_video(conn, video_id, state="ready")
+    if not settings.keep_audio:
+        path.unlink()
+    progress("ready", 1)
