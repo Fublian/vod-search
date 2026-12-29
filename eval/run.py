@@ -1,4 +1,4 @@
-"""Measures AI search on subjects whose answer we know.   run.py <engine.exe> <model.gguf> [--whole] [--pick=word,word]"""
+"""Measures AI search on subjects whose answer we know.   run.py <engine.exe> <model.gguf> [--whole] [--pick=word,word] [--video=id]"""
 import json
 import sys
 import time
@@ -21,6 +21,8 @@ try:
     ai.wait_until_ready()
     print(f"ready after {time.time() - started:.1f} s")
     for video_id, sets in json.loads((ROOT / "eval" / "queries.json").read_text()).items():
+        if any(x.startswith("--video=") and x[8:] != video_id for x in sys.argv):
+            continue
         video = db.find_video(conn, "twitch", video_id)
         hits = wanted = false = 0
         sets["absent"] = [q for q in sets["absent"] if any(p in q for p in pick)]

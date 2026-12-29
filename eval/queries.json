@@ -1,19 +1,134 @@
 {
   "2971262772": {
     "present": {
-      "titanic": [17998],
-      "kung pao chicken": [15357, 17186],
-      "Metallica": [7949],
-      "conspiracy theories": [17998],
-      "an embarrassing mistake at Christmas": [16],
-      "waking up too early": [16842],
-      "the price of deli meat": [1225],
-      "which bands only have one good song": [660],
-      "a politician who plays video games": [4287],
-      "buying a TV or a mattress": [6557],
-      "what he cooked": [15357]
+      "titanic": [
+        17998
+      ],
+      "kung pao chicken": [
+        15357,
+        17186
+      ],
+      "Metallica": [
+        7949
+      ],
+      "conspiracy theories": [
+        17998
+      ],
+      "an embarrassing mistake at Christmas": [
+        16
+      ],
+      "waking up too early": [
+        16842
+      ],
+      "the price of deli meat": [
+        1225
+      ],
+      "which bands only have one good song": [
+        660
+      ],
+      "a politician who plays video games": [
+        4287
+      ],
+      "buying a TV or a mattress": [
+        6557
+      ],
+      "what he cooked": [
+        15357
+      ]
     },
-    "absent": ["quantum physics", "knitting patterns", "volcano eruptions", "filing tax returns",
-               "submarines in world war two", "football transfers", "learning to play the violin", "wedding planning"]
+    "absent": [
+      "quantum physics",
+      "knitting patterns",
+      "volcano eruptions",
+      "filing tax returns",
+      "submarines in world war two",
+      "football transfers",
+      "learning to play the violin",
+      "wedding planning"
+    ]
+  },
+  "2965006954": {
+    "present": {
+      "a musician whose house burned down": [
+        417
+      ],
+      "AI making people afraid of their bank": [
+        470
+      ],
+      "a movie poster that looks fake": [
+        3360
+      ],
+      "a film about a reggae singer": [
+        3301
+      ],
+      "how animals survive the winter": [
+        6501
+      ],
+      "birds that fly very far": [
+        6528
+      ],
+      "studying a foreign language": [
+        9801
+      ],
+      "search engines from the old days": [
+        13028
+      ],
+      "viewers gifting subscriptions": [
+        16393
+      ],
+      "Lycos": [
+        13028
+      ]
+    },
+    "absent": [
+      "knitting patterns",
+      "volcano eruptions",
+      "learning to play the violin",
+      "submarines in world war two",
+      "wedding planning",
+      "beekeeping"
+    ]
+  },
+  "2960427105": {
+    "present": {
+      "singing karaoke while sober": [
+        463
+      ],
+      "when he lived in Asia": [
+        379
+      ],
+      "eating cereal without milk": [
+        320
+      ],
+      "advice for university exams": [
+        3486
+      ],
+      "what present to bring for baby Jesus": [
+        6723
+      ],
+      "letting chat guess a song": [
+        9808
+      ],
+      "where to buy alcohol in Canada": [
+        10143
+      ],
+      "stealing a computer": [
+        16338
+      ],
+      "wearing funny hats in a game": [
+        13029
+      ],
+      "Flaming Lips": [
+        379
+      ]
+    },
+    "absent": [
+      "knitting patterns",
+      "volcano eruptions",
+      "learning to play the violin",
+      "submarines in world war two",
+      "wedding planning",
+      "beekeeping"
+    ]
   }
 }

@@ -3,6 +3,7 @@ import type { AI, Result, SearchResponse, Status, Video, VideoKey } from "./api.
 import { inUse, onChange, updateAI } from "./ai.js";
 import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
+import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
 import { getTime, parseUrl, seek } from "./twitch.js";
 
@@ -428,6 +429,17 @@ async function loadTranscript() {
   if (!isCurrent(key)) void loadTranscript();
 }
 let transcriptDone = "";
+
+$("download").onclick = () => void run($<HTMLButtonElement>("download"), async () => {
+  const key = current, about = video;
+  if (!key || !about) return;
+  const file = new Blob([toSrt(await api.getTranscript(key, 0))], { type: "application/x-subrip" });
+  const link = element("a");
+  link.href = URL.createObjectURL(file);
+  link.download = fileName(about);
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+});
 
 async function followPlayer() {
   if (tab === "transcript" && document.visibilityState === "visible" && current && tabId !== undefined

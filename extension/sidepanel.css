@@ -80,10 +80,11 @@ input[type=radio], input[type=checkbox] { accent-color: var(--accent); margin: 0
 .summary { margin: 2px 4px 4px; }
 #whole { margin-top: 14px; }
 
+#find-toggle:not([hidden]) + #download { display: none; } /* room for the matches */
 #find { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 8px; margin: 0 -6px; background: var(--back); border-bottom: 1px solid var(--line); }
 #find-text { flex: 1; min-width: 0; }
 #find-count { color: var(--soft); font-size: 12px; white-space: nowrap; }
-#find-toggle { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
+#find-toggle, #download { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
 mark { background: var(--accent); color: #fff; border-radius: 3px; }
 
 #ai-choose { width: 100%; }

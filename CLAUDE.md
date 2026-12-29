@@ -4,7 +4,7 @@ Chrome side panel that finds where a subject is spoken about in a video and jump
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
 **Current phase: 2.** AI search, AI settings and the transcript search are built. Waiting for the user to try them.
-Left in Phase 2: chat hints, Parakeet benchmark, test set with 2 more VODs (needs subjects the user knows).
+Left in Phase 2: chat hints, Parakeet benchmark, test set: subjects the user remembers (the current ones were picked from the transcripts).
 Phase 1 is done.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -81,3 +81,5 @@ Test set `eval/queries.json`: 12 known places and 8 absent subjects in one 5-hou
 | Qwen3.5 9B Q4 | 8 of 12 | 0 of 8 | 9 to 27 s | 6.9 of 8 GB in total |
 
 Checking the whole 5-hour VOD with the 4B takes 28 s and found the one subject the normal search missed ("conspiracy theories").
+
+Test set over 3 VODs (32 places, 20 absent subjects), local 4B, normal search: 29 of 32 found, 1 wrong "yes" (a word puzzle about violin parts for "learning to play the violin"). A stricter instruction did not fix that one.
