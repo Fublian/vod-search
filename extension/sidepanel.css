@@ -1,21 +1,22 @@
 :root {
   color-scheme: light dark;
-  --text: light-dark(#1d1b22, #ecebf0);
-  --soft: light-dark(#625d6e, #a8a3b5);
-  --back: light-dark(#ffffff, #18161d);
-  --card: light-dark(#f5f3f9, #24212c);
-  --line: light-dark(#dcd8e5, #3a3546);
-  --accent: light-dark(#6d3bd1, #7d4fe0);
-  --now: light-dark(#ebe2fd, #372a58);
+  --text: light-dark(#17212a, #e8eef3);
+  --soft: light-dark(#566572, #9dadba);
+  --back: light-dark(#ffffff, #11181f);
+  --card: light-dark(#f1f6f9, #1b252f);
+  --line: light-dark(#d3dee6, #2e3c49);
+  --accent: light-dark(#0b6f91, #45c8ec);
+  --on-accent: light-dark(#ffffff, #06202b);
+  --now: light-dark(#d8f0f8, #153c4c);
   --bad: light-dark(#b3261e, #ff9a92);
   --free: light-dark(#1e7d3c, #5fd08a);
   --busy: light-dark(#b25a00, #ffb35c);
   --hover: light-dark(#0000000d, #ffffff12);
   --quick: .14s ease-out;
-  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%2377728a' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
-  --cross-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%23ecebf0' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%23728391' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --cross-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%23e8eef3' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
 }
-@media (prefers-color-scheme: light) { :root { --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%239a95a8' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); --cross-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%231d1b22' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); } }
+@media (prefers-color-scheme: light) { :root { --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%2393a2ae' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); --cross-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%2317212a' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); } }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 14px/1.45 system-ui, sans-serif; color: var(--text); background: var(--back); }
@@ -29,7 +30,7 @@ button { cursor: pointer; border: 1px solid var(--line); background: linear-grad
 button:hover:not(:disabled) { --tint: var(--hover); border-color: color-mix(in srgb, var(--line), var(--text) 25%); }
 button:active:not(:disabled, .line, .quote, .jump, [role=tab]) { transform: scale(.97); }
 button:disabled { opacity: .5; cursor: default; }
-button.primary { background-color: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.primary { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { --tint: #ffffff26; border-color: var(--accent); box-shadow: 0 2px 10px color-mix(in srgb, var(--accent), transparent 60%); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 input, select { border: 1px solid var(--line); background: var(--back); padding: 6px 8px; }
@@ -49,6 +50,10 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 progress:not([value]) { background: linear-gradient(90deg, #0000, var(--accent), #0000) 0 0 / 40% 100% no-repeat var(--line); animation: wait 1.4s ease-in-out infinite; }
 @keyframes wait { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 #keep-up { margin: 10px 0 0; cursor: pointer; }
+
+/* The second button keeps its place when the text of the first one changes. */
+#actions { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+#open-vod { margin-left: auto; flex: none; }
 
 #tabs { position: relative; flex: none; display: flex; border-bottom: 1px solid var(--line); }
 #tabs button { flex: 1; border: none; border-radius: 0; background: none; color: var(--soft); padding: 9px 4px; }
@@ -104,7 +109,7 @@ footer { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border
 #modes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
 #modes label { position: relative; text-align: center; padding: 4px; border-radius: 7px; color: var(--soft); cursor: pointer; transition: background-color var(--quick), color var(--quick); }
 #modes label:hover { color: var(--text); background: var(--hover); }
-#modes label:has(:checked) { color: #fff; background: var(--accent); font-weight: 600; }
+#modes label:has(:checked) { color: var(--on-accent); background: var(--accent); font-weight: 600; }
 #modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 #modes input { position: absolute; opacity: 0; pointer-events: none; }
 input[type=checkbox] { appearance: none; position: relative; width: 34px; height: 20px; margin: 0; padding: 0; border-radius: 99px; background: var(--line); cursor: pointer; }
@@ -123,7 +128,7 @@ input[type=checkbox]:checked::before { transform: translateX(14px); }
 #find-row { flex-basis: 100%; height: 36px; display: flex; align-items: center; justify-content: space-between; }
 #find-count { color: var(--soft); font-size: 12px; white-space: nowrap; }
 #find-toggle, #download { padding: 6px 8px; font-size: 13px; white-space: nowrap; }
-mark { background: var(--accent); color: #fff; border-radius: 3px; }
+mark { background: var(--accent); color: var(--on-accent); border-radius: 3px; }
 
 #ai-choose { width: 100%; }
 #ai-setup > button { margin: 4px 8px 4px 0; }

@@ -19,10 +19,10 @@ async function setBadge(working: Video[], finished: Video[]) {
   const active = working.find((v) => v.state === "transcribing") ?? working.find((v) => v.state === "downloading");
   if (active) {
     const percent = active.state === "transcribing" ? active.coverage?.percent ?? 0 : 0;
-    await badge(`${percent}%`, "#6d3bd1", active.state === "transcribing"
+    await badge(`${percent}%`, "#0b566f", active.state === "transcribing"
       ? `VOD Search: transcribing, ${percent}%. Using the graphics card.` : "VOD Search: downloading audio");
   } else if (working.length) {
-    await badge("...", "#6d3bd1", "VOD Search: waiting");
+    await badge("...", "#0b566f", "VOD Search: waiting");
   } else if ((await followed()).length) {
     await restBadge();
   } else if (finished.some((v) => v.state === "failed")) {
@@ -43,7 +43,7 @@ async function badge(text: string, color: string, title: string) {
 
 /** When nothing is going on right now. */
 async function restBadge() {
-  if ((await followed()).length) return badge("LIVE", "#6d3bd1", "VOD Search: keeping up with a live stream");
+  if ((await followed()).length) return badge("LIVE", "#0b566f", "VOD Search: keeping up with a live stream");
   await chrome.action.setBadgeText({ text: "" });
   await chrome.action.setTitle({ title: "VOD Search" });
 }

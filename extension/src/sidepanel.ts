@@ -84,6 +84,7 @@ async function followBrowser() {
   tabId = active?.id;
   const sameChannel = login === channel;
   channel = login;
+  $("open-vod").hidden = video === null || channel === null; // the same video can be on both pages
   if (!key && !login) showHome(active?.url, true);
   if (login ? sameChannel && current !== undefined : current !== undefined && (key ? isCurrent(key) : current === null && sameChannel)) return;
   if (key || login) showHome(active?.url, false);
@@ -253,6 +254,7 @@ function showControls(v: Video | null) {
   else if (v?.state === "transcribing") progress.value = c?.percent ?? 0;
   else progress.removeAttribute("value");
 
+  $("open-vod").hidden = v === null || channel === null;
   const action = $<HTMLButtonElement>("action");
   action.hidden = v === null || v.state === "ready";
   if (!v) return;
@@ -542,15 +544,35 @@ async function goTo(key: VideoKey, seconds: number) {
   $("error").textContent = "";
   try {
     if (!channel) await seek(tabId, key, seconds);
-    else if (!(await goBack(tabId, seconds))) await openAt(tabId, key, seconds); // from the live page to its VOD
+    else {
+      const went = await goBack(tabId, seconds, streamLength());
+      if (went === "yes") return;
+      note(went === "no bar" ? "This live page has no time bar to go back with, so its VOD was opened."
+        : "The player on the live page did not go back, so its VOD was opened.");
+      await openAt(tabId, key, seconds);
+    }
   } catch (e) {
-    const text = `Could not jump: ${message(e)}`;
-    $("error").textContent = text;
-    setTimeout(() => {
-      if ($("error").textContent === text) $("error").textContent = "";
-    }, 8000);
+    note(`Could not jump: ${message(e)}`);
   }
 }
+
+function note(text: string) {
+  $("error").textContent = text;
+  setTimeout(() => {
+    if ($("error").textContent === text) $("error").textContent = "";
+  }, 10_000);
+}
+
+/** About how long the live stream is by now. 0 if we cannot know. */
+const streamLength = () => (video?.said_at ? Date.now() / 1000 - video.said_at + (video.until ?? 0) : video?.coverage?.duration_seconds ?? 0);
+
+// The chat on a live page stays live. On the VOD's page it follows the video.
+$("open-vod").onclick = () => void run($<HTMLButtonElement>("open-vod"), async () => {
+  const key = current;
+  if (!key || tabId === undefined) return;
+  const at = await getTime(tabId, key).catch(() => null); // nothing while it plays live
+  await openAt(tabId, key, Math.max(0, at ?? streamLength() - 30));
+});
 
 // ---------- transcript ----------
 

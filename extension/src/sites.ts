@@ -70,9 +70,11 @@ function readTime(): number | null {
   return video && Number.isFinite(video.duration) ? video.currentTime : null; // a live player counts from when it was opened
 }
 
+export type WentBack = "yes" | "no bar" | "bar did nothing";
+
 /** On the live page of a channel. Using the page's own bar makes it play the recording, and then we can set the exact time.
- *  False when there is no such bar: Twitch only gives it to some viewers. */
-async function goBackInPage(seconds: number): Promise<boolean> {
+ *  Twitch only gives this bar to some viewers, and does not say how long the stream is: that is what length is for. */
+async function goBackInPage(seconds: number, length: number): Promise<WentBack> {
   const page = globalThis as { vodSearchJump?: number };
   const mine = page.vodSearchJump = (page.vodSearchJump ?? 0) + 1; // a newer click wins
   const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -85,9 +87,10 @@ async function goBackInPage(seconds: number): Promise<boolean> {
         : new MouseEvent(type, about));
     }
   };
+  let used = false;
   for (let i = 0; i < 8 && !recording(); i++) {
     const video = player();
-    if (!video) return false;
+    if (!video) return "no bar";
     const box = video.getBoundingClientRect();
     send(video, ["pointerover", "mouseover", "pointermove", "mousemove"], box.left + box.width / 2, box.top + box.height / 2); // shows the bar
     await wait(200);
@@ -95,23 +98,23 @@ async function goBackInPage(seconds: number): Promise<boolean> {
     const kick = [...document.querySelectorAll("[role=slider]")].find((e) => Number(e.getAttribute("aria-valuemax")) > 60_000); // in ms
     const bar = twitch ?? kick?.closest("[aria-disabled]");
     if (!bar) continue;
-    const length = twitch ? Number(document.querySelector("[data-a-target=player-seekbar-duration]")?.getAttribute("data-a-value"))
-      : Number(kick!.getAttribute("aria-valuemax")) / 1000;
-    if (!(length > 100)) return false;
+    if (!twitch) length = Number(kick!.getAttribute("aria-valuemax")) / 1000;
+    used = true;
     const at = bar.getBoundingClientRect();
-    const x = at.left + at.width * Math.max(1, Math.min(seconds, length - 90)) / length; // too close to the end means live
+    // Roughly is enough. Too close to the end means live.
+    const x = at.left + at.width * (length > 100 ? Math.max(1, Math.min(seconds, length - 90)) / length : 0.5);
     send(bar, twitch ? ["mousedown", "mouseup", "click"] : ["pointerdown", "pointerup"], x, at.top + at.height / 2);
     for (let j = 0; j < 30 && !recording(); j++) await wait(200);
     break;
   }
-  if (page.vodSearchJump !== mine) return true;
+  if (page.vodSearchJump !== mine) return "yes";
   const video = player();
-  if (!video || !recording() || seconds > video.duration + 15) return false;
+  if (!video || !recording() || seconds > video.duration + 15) return used || recording() ? "bar did nothing" : "no bar";
   for (let i = 0; i < 6 && page.vodSearchJump === mine; i++) { // it may still go to where the bar was used
     if (i === 0 || Math.abs(video.currentTime - seconds) > 10) video.currentTime = seconds;
     await wait(300);
   }
-  return true;
+  return "yes";
 }
 
 let opening = 0; // so that an older jump does not move the player again
@@ -131,10 +134,10 @@ export async function seek(tabId: number, key: VideoKey, seconds: number): Promi
   else opening++;
 }
 
-/** Goes back without leaving the live page. False if this page cannot. */
-export async function goBack(tabId: number, seconds: number): Promise<boolean> {
-  const [done] = await chrome.scripting.executeScript({ target: { tabId }, func: goBackInPage, args: [seconds] });
-  return done?.result === true;
+/** Goes back without leaving the live page, if that page can. length: about how long the stream is now, or 0. */
+export async function goBack(tabId: number, seconds: number, length: number): Promise<WentBack> {
+  const [done] = await chrome.scripting.executeScript({ target: { tabId }, func: goBackInPage, args: [seconds, length] });
+  return done?.result ?? "no bar";
 }
 
 /** Opens the video in this tab at a moment. Kick may ignore the time in the address, so there we also set it in the player. */

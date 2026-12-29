@@ -44,6 +44,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - The launcher replies to one message and exits. Only protocol bytes may go to stdout.
 
 **Panel look**
+- Our own colours: aqua on blue-grey. Purple, red and green belong to Twitch, YouTube and Kick; orange means the graphics card is in use. All colours are at the top of `sidepanel.css`; the badge has its own in `background.ts`.
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
 - On pages without a video, the panel shows only the Videos and Settings tabs, and does not start the companion. The Videos tab is on every page; its list is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
 - A click on a transcript line starts 1 s early (`LEAD`), or the first word is cut off.
@@ -96,7 +97,8 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - A live stream is searched through its unfinished VOD, about 10 s behind. `live_vod` (`/v1/channels/<site>/<name>`) asks whether the channel is live and has one; the panel says so when it does not.
 - Only new pieces are fetched (`get_part`). They must be joined with the header that belongs to them.
 - On a live channel page a jump must not leave the page (`goBackInPage`): it uses the page's own bar, which makes the player switch to the recording, and then sets the exact time. A live player has an infinite duration, a recording does not. Checked on the real Kick.
-- Twitch shows that bar only to some logged-in viewers. Without it, the VOD is opened at that time. Tested on a stand-in page only.
+- Twitch shows that bar only to some logged-in viewers. It has no length in the page (the VOD's bar does), so the panel works it out (`streamLength`). Without a bar the VOD is opened, and the panel says why. Tested on a stand-in page only, built after Twitch's own code.
+- The chat on a live page stays live, so there is an **Open the VOD** button.
 - The test Chromium cannot play Kick, but the installed Chrome can, headless with its own empty profile.
 
 **Search results**
