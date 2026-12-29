@@ -1,10 +1,14 @@
-/** The list of transcribed videos on the start page. It is remembered, so showing it does not start the companion. */
+/** The list of transcribed videos. It is remembered, so showing it does not start the companion. */
 import * as api from "./api.js";
 import type { Item } from "./api.js";
 import { $, clock, element, message } from "./dom.js";
 import { link, parseUrl } from "./sites.js";
 
 const list = $("library-list");
+let openHere: (item: Item) => boolean = () => false;
+/** The handler returns true if the panel already shows this video. */
+export const onOpen = (handler: (item: Item) => boolean) => { openHere = handler; };
+
 let shown = ""; // to leave the list alone when nothing has changed
 
 export async function showLibrary() {
@@ -80,6 +84,7 @@ function row(item: Item): HTMLElement {
 
 /** Goes to the tab that has it open, or opens a new one. */
 async function show(item: Item) {
+  if (openHere(item)) return;
   const tabs = await chrome.tabs.query({});
   const open = tabs.find((t) => {
     const key = parseUrl(t.url);

@@ -5,13 +5,13 @@ import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
-import { showLibrary, updateLibrary } from "./library.js";
-import { getTime, openAt, parseChannel, parseUrl, seek, siteName } from "./sites.js";
+import { onOpen, showLibrary, updateLibrary } from "./library.js";
+import { getTime, goBack, openAt, parseChannel, parseUrl, seek, siteName } from "./sites.js";
 
 let tabId: number | undefined;
 let current: VideoKey | null | undefined; // undefined until the first look at the tab
 let video: Video | null = null;
-let channel: string | null = null; // set on the live page of a channel, where the player cannot go back
+let channel: string | null = null; // set on the live page of a channel
 let poll: ReturnType<typeof setTimeout> | undefined;
 let searches = 0; // so a slow old search cannot replace a newer one
 let programStopped = false; // by the user, so do not start it again behind their back
@@ -22,10 +22,10 @@ const hasText = (v: Video | null) => (v?.coverage?.transcribed_seconds ?? 0) > 0
 
 // ---------- tabs ----------
 
-const TABS = ["home", "search", "transcript", "settings"] as const;
+const TABS = ["search", "transcript", "home", "settings"] as const;
 type Tab = (typeof TABS)[number];
 let tab: Tab = "search";
-let previous: Tab = "search"; // the start page took its place
+let previous: Tab = "search"; // the list of videos took its place
 const openTabs = () => TABS.filter((t) => !$(`tab-${t}`).hidden);
 
 function openTab(name: Tab) {
@@ -41,6 +41,7 @@ function openTab(name: Tab) {
     void updateSettings();
     void updateAI();
   }
+  if (name === "home") void showLibrary();
   if (name === "transcript") {
     transcript.scrollToCurrent();
     void loadTranscript();
@@ -49,16 +50,21 @@ function openTab(name: Tab) {
 
 /** Without a video there is nothing to search: show what can be opened instead. Settings stay. */
 function showHome(url: string | undefined, on: boolean) {
-  $("tab-home").hidden = !on;
   $("tab-search").hidden = $("tab-transcript").hidden = on;
+  $("sites").hidden = !on;
   $("this-video").hidden = on;
   const site = siteName(url);
   $("home-title").textContent = site ? `Open a video on ${site}` : "This page has no video to search";
   $("home-text").textContent = site ? "Choose a video or a live stream, and it appears here." : "VOD Search works on these sites:";
-  if (on) void showLibrary();
   if (on && tab !== "settings" && tab !== "home") previous = tab;
   openTab(tab === "settings" ? tab : on ? "home" : tab === "home" ? previous : tab);
 }
+
+onOpen((item) => {
+  if (!isCurrent(item)) return false;
+  openTab("search");
+  return true;
+});
 
 for (const t of TABS) $(`tab-${t}`).onclick = () => openTab(t);
 $("tabs").onkeydown = (e) => {
@@ -116,6 +122,7 @@ async function findLive(login: string) {
 function startWith(key: VideoKey | null, none: string) {
   current = key;
   video = null;
+  clicked = null;
   clearTimeout(poll);
   clearResults();
   transcript.clear();
@@ -534,8 +541,8 @@ async function goTo(key: VideoKey, seconds: number) {
   if (tabId === undefined || !isCurrent(key)) return;
   $("error").textContent = "";
   try {
-    if (channel) await openAt(tabId, key, seconds); // from the live page to its VOD
-    else await seek(tabId, key, seconds);
+    if (!channel) await seek(tabId, key, seconds);
+    else if (!(await goBack(tabId, seconds))) await openAt(tabId, key, seconds); // from the live page to its VOD
   } catch (e) {
     const text = `Could not jump: ${message(e)}`;
     $("error").textContent = text;
@@ -547,10 +554,14 @@ async function goTo(key: VideoKey, seconds: number) {
 
 // ---------- transcript ----------
 
+const LEAD = 1; // start this long before a line, or its first word is cut off
+let clicked: number | null = null; // the start of the line that was clicked, until it has played
+
 transcript.onLineClick((seconds) => {
   if (!current) return;
+  clicked = seconds;
   transcript.setTime(seconds);
-  void goTo(current, seconds);
+  void goTo(current, Math.max(0, seconds - LEAD));
 });
 
 let loading = false;
@@ -587,11 +598,15 @@ $("download").onclick = () => void run($<HTMLButtonElement>("download"), async (
 });
 
 async function followPlayer() {
-  if (tab === "transcript" && !channel && document.visibilityState === "visible" && current && tabId !== undefined
+  if (tab === "transcript" && document.visibilityState === "visible" && current && tabId !== undefined
       && !transcript.isEmpty()) {
     const key = current;
     const seconds = await getTime(tabId, key).catch(() => null); // the page may be loading
-    if (seconds !== null && isCurrent(key)) transcript.setTime(seconds);
+    if (seconds !== null && isCurrent(key)) {
+      if (clicked !== null && seconds >= clicked && seconds < clicked + 5) clicked = null;
+      // During the lead the clicked line stays marked, not the one before it.
+      transcript.setTime(clicked !== null && seconds < clicked && seconds >= clicked - LEAD - 0.5 ? clicked : seconds);
+    }
   }
   setTimeout(() => void followPlayer(), 300);
 }

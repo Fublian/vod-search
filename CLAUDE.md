@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams. Waiting for the user to try Kick (the test browser cannot play its video), YouTube chat and the list of videos.
+**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams. The user tried Kick VODs, the list of videos and the time left: all work. Waiting for the user to try jumping on a live Twitch page while logged in.
 Left: test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -45,7 +45,8 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 
 **Panel look**
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
-- On pages without a video, the panel shows the Start tab and does not start the companion. The list of videos there is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
+- On pages without a video, the panel shows only the Videos and Settings tabs, and does not start the companion. The Videos tab is on every page; its list is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
+- A click on a transcript line starts 1 s early (`LEAD`), or the first word is cut off.
 - Time left comes from the companion (`Run.seconds_left`), and is shown only once the speed is known.
 - A setting for one site belongs in that site's section (`config.py`).
 
@@ -94,7 +95,9 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 **Live Twitch and Kick**
 - A live stream is searched through its unfinished VOD, about 10 s behind. `live_vod` (`/v1/channels/<site>/<name>`) asks whether the channel is live and has one; the panel says so when it does not.
 - Only new pieces are fetched (`get_part`). They must be joined with the header that belongs to them.
-- The player on a channel page cannot go back, so a click opens the VOD at that time.
+- On a live channel page a jump must not leave the page (`goBackInPage`): it uses the page's own bar, which makes the player switch to the recording, and then sets the exact time. A live player has an infinite duration, a recording does not. Checked on the real Kick.
+- Twitch shows that bar only to some logged-in viewers. Without it, the VOD is opened at that time. Tested on a stand-in page only.
+- The test Chromium cannot play Kick, but the installed Chrome can, headless with its own empty profile.
 
 **Search results**
 - Timestamps and quotes come from the database only. Reject segment IDs the model was not given.

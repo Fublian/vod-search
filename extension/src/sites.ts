@@ -65,7 +65,53 @@ function setTime(seconds: number): "done" | "ad" | "too early" | "no player" {
 function readTime(): number | null {
   const player = document.querySelector<Player>("#movie_player");
   if (player?.classList.contains("ad-showing")) return null;
-  return player?.getCurrentTime?.() ?? (document.querySelector<HTMLVideoElement>("video#video-player") ?? (player ?? document).querySelector("video"))?.currentTime ?? null;
+  if (player?.getCurrentTime) return player.getCurrentTime();
+  const video = document.querySelector<HTMLVideoElement>("video#video-player") ?? (player ?? document).querySelector("video");
+  return video && Number.isFinite(video.duration) ? video.currentTime : null; // a live player counts from when it was opened
+}
+
+/** On the live page of a channel. Using the page's own bar makes it play the recording, and then we can set the exact time.
+ *  False when there is no such bar: Twitch only gives it to some viewers. */
+async function goBackInPage(seconds: number): Promise<boolean> {
+  const page = globalThis as { vodSearchJump?: number };
+  const mine = page.vodSearchJump = (page.vodSearchJump ?? 0) + 1; // a newer click wins
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const player = () => document.querySelector<HTMLVideoElement>("video#video-player") ?? document.querySelector("video");
+  const recording = () => { const d = player()?.duration ?? 0; return Number.isFinite(d) && d > 0; };
+  const send = (to: Element, types: string[], x: number, y: number) => {
+    for (const type of types) {
+      const about = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y, buttons: /down/.test(type) ? 1 : 0 };
+      to.dispatchEvent(type.startsWith("pointer") ? new PointerEvent(type, { ...about, pointerId: 1, pointerType: "mouse", isPrimary: true })
+        : new MouseEvent(type, about));
+    }
+  };
+  for (let i = 0; i < 8 && !recording(); i++) {
+    const video = player();
+    if (!video) return false;
+    const box = video.getBoundingClientRect();
+    send(video, ["pointerover", "mouseover", "pointermove", "mousemove"], box.left + box.width / 2, box.top + box.height / 2); // shows the bar
+    await wait(200);
+    const twitch = document.querySelector("[data-a-target=player-seekbar]");
+    const kick = [...document.querySelectorAll("[role=slider]")].find((e) => Number(e.getAttribute("aria-valuemax")) > 60_000); // in ms
+    const bar = twitch ?? kick?.closest("[aria-disabled]");
+    if (!bar) continue;
+    const length = twitch ? Number(document.querySelector("[data-a-target=player-seekbar-duration]")?.getAttribute("data-a-value"))
+      : Number(kick!.getAttribute("aria-valuemax")) / 1000;
+    if (!(length > 100)) return false;
+    const at = bar.getBoundingClientRect();
+    const x = at.left + at.width * Math.max(1, Math.min(seconds, length - 90)) / length; // too close to the end means live
+    send(bar, twitch ? ["mousedown", "mouseup", "click"] : ["pointerdown", "pointerup"], x, at.top + at.height / 2);
+    for (let j = 0; j < 30 && !recording(); j++) await wait(200);
+    break;
+  }
+  if (page.vodSearchJump !== mine) return true;
+  const video = player();
+  if (!video || !recording() || seconds > video.duration + 15) return false;
+  for (let i = 0; i < 6 && page.vodSearchJump === mine; i++) { // it may still go to where the bar was used
+    if (i === 0 || Math.abs(video.currentTime - seconds) > 10) video.currentTime = seconds;
+    await wait(300);
+  }
+  return true;
 }
 
 let opening = 0; // so that an older jump does not move the player again
@@ -83,6 +129,12 @@ export async function seek(tabId: number, key: VideoKey, seconds: number): Promi
   if (done?.result === "too early") throw new Error("YouTube does not let you go back that far in this stream.");
   if (done?.result !== "done") await openAt(tabId, key, seconds);
   else opening++;
+}
+
+/** Goes back without leaving the live page. False if this page cannot. */
+export async function goBack(tabId: number, seconds: number): Promise<boolean> {
+  const [done] = await chrome.scripting.executeScript({ target: { tabId }, func: goBackInPage, args: [seconds] });
+  return done?.result === true;
 }
 
 /** Opens the video in this tab at a moment. Kick may ignore the time in the address, so there we also set it in the player. */

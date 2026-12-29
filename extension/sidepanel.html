@@ -27,27 +27,29 @@
   </header>
 
   <div id="tabs" role="tablist">
-    <button role="tab" id="tab-home" aria-controls="home-view" hidden>Start</button>
     <button role="tab" id="tab-search" aria-controls="search-view">Search</button>
     <button role="tab" id="tab-transcript" aria-controls="transcript-view">Transcript</button>
+    <button role="tab" id="tab-home" aria-controls="home-view">Videos</button>
     <button role="tab" id="tab-settings" aria-controls="settings-view">Settings</button>
   </div>
 
   <main id="home-view" role="tabpanel" aria-labelledby="tab-home" hidden>
-    <h1 id="home-title"></h1>
-    <p id="home-text" class="note"></p>
-    <a class="site" href="https://www.twitch.tv/" target="_blank" rel="noreferrer">
-      <svg class="logo twitch" aria-hidden="true"><use href="#logo-twitch"/></svg>
-      <span><b>Twitch</b><small>VODs, and live channels that keep VODs</small></span>
-    </a>
-    <a class="site" href="https://www.youtube.com/" target="_blank" rel="noreferrer">
-      <svg class="logo youtube" aria-hidden="true"><use href="#logo-youtube"/></svg>
-      <span><b>YouTube</b><small>Videos and live streams</small></span>
-    </a>
-    <a class="site" href="https://kick.com/" target="_blank" rel="noreferrer">
-      <svg class="logo kick" aria-hidden="true"><use href="#logo-kick"/></svg>
-      <span><b>Kick</b><small>VODs, and live channels that keep VODs</small></span>
-    </a>
+    <div id="sites">
+      <h1 id="home-title"></h1>
+      <p id="home-text" class="note"></p>
+      <a class="site" href="https://www.twitch.tv/" target="_blank" rel="noreferrer">
+        <svg class="logo twitch" aria-hidden="true"><use href="#logo-twitch"/></svg>
+        <span><b>Twitch</b><small>VODs, and live channels that keep VODs</small></span>
+      </a>
+      <a class="site" href="https://www.youtube.com/" target="_blank" rel="noreferrer">
+        <svg class="logo youtube" aria-hidden="true"><use href="#logo-youtube"/></svg>
+        <span><b>YouTube</b><small>Videos and live streams</small></span>
+      </a>
+      <a class="site" href="https://kick.com/" target="_blank" rel="noreferrer">
+        <svg class="logo kick" aria-hidden="true"><use href="#logo-kick"/></svg>
+        <span><b>Kick</b><small>VODs, and live channels that keep VODs</small></span>
+      </a>
+    </div>
     <div id="library" hidden>
       <h2>Your videos</h2>
       <div id="library-list"></div>
