@@ -11,7 +11,7 @@ from pathlib import Path
 PORT = 8765
 PHASE0 = Path(__file__).resolve().parent.parent
 DATA = PHASE0 / "data"
-PYTHONW = PHASE0.parent / ".venv" / "Scripts" / "pythonw.exe"
+PYTHON = PHASE0.parent / ".venv" / "Scripts" / "python.exe"
 
 
 def get_token():
@@ -37,15 +37,17 @@ def health(token):
 
 def spawn():
     """Returns True if the companion could leave Chrome's job object."""
-    detached = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    # Not pythonw.exe with DETACHED_PROCESS: in Python 3.13.0 the venv's pythonw.exe starts the
+    # console python.exe, which then opens a terminal window. A hidden console avoids that.
+    hidden = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     options = dict(cwd=PHASE0, close_fds=True, stdin=subprocess.DEVNULL,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    command = [str(PYTHONW), str(PHASE0 / "companion.py")]
+    command = [str(PYTHON), str(PHASE0 / "companion.py")]
     try:
-        subprocess.Popen(command, creationflags=detached | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
+        subprocess.Popen(command, creationflags=hidden | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options)
         return True
     except PermissionError:
-        subprocess.Popen(command, creationflags=detached, **options)
+        subprocess.Popen(command, creationflags=hidden, **options)
         return False
 
 

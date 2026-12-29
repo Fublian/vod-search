@@ -10,6 +10,7 @@ Work on one phase at a time. Do not start the next one until the user has report
 - Windows 11, RTX 3060 Ti (8 GB). Streams are in English.
 - Always use `.venv\Scripts\python.exe`. The bare `python` on this PC is an MSYS2 build that cannot install the packages.
 - Python is 3.13 (the design says 3.12; 3.13 was chosen because it was already installed).
+- Start background Python with `python.exe` and `CREATE_NO_WINDOW`, not `pythonw.exe`: in Python 3.13.0 the venv's `pythonw.exe` opens a terminal window.
 - CUDA libraries come from the `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` packages; their `bin` folders must be on `PATH` before faster-whisper loads.
 
 ## Key rules
