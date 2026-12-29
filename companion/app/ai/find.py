@@ -3,6 +3,7 @@ the result comes from the database, and a number it was not given is ignored."""
 from pydantic import BaseModel, Field
 
 from .. import db
+from ..search.chat import DELAY, chat_moments
 from ..search.fuzzy import find_close
 from ..search.group import matches
 from ..search.keyword import find_words, terms
@@ -74,6 +75,10 @@ def collect(conn, video_id, query, extra, lines, settings, embedder) -> list[int
     for term in extra:
         if terms(term):
             add(spoken(term), 1)
+    if settings.chat_hints:  # viewers spell names right where speech recognition may not
+        for text in (query, *extra):
+            found = chat_moments(conn, video_id, text)[:5]
+            add([m["start"] - back for m in found for back in (DELAY / 2, DELAY * 1.5)], 1)
     for text in (query, " ".join([query, *extra])):
         found = find_related(conn, video_id, embedder.question(text), embedder.name, limit=PASSAGES)
         add([(r["start_s"] + r["end_s"]) / 2 for r, _ in found], 1.5)

@@ -1,5 +1,6 @@
 """Text mode: words, close spellings and, separately, related moments. The result follows design section 6."""
 from .. import db
+from .chat import chat_only
 from .fuzzy import find_close
 from .group import group, matches
 from .keyword import find_words, terms
@@ -77,6 +78,7 @@ def search(conn, video, query, settings, embedder):
             "score": round(score, 3),
             "quotes": [{"segment_id": row["first_segment"], "start": row["start_s"], "text": text}]})
 
+    chat = chat_only(conn, video_id, query, results) if settings.chat_hints else []
     strong = any(r["confidence"] == "strong" for r in results)
-    return {"outcome": "found" if strong else "possible" if results else "not_found",
-            "coverage": db.coverage(conn, video), "results": results, "related": related, "chat_only": []}
+    return {"outcome": "found" if strong else "possible" if results else "chat_only" if chat else "not_found",
+            "coverage": db.coverage(conn, video), "results": results, "related": related, "chat_only": chat}

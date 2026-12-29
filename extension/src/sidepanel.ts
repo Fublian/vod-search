@@ -119,12 +119,16 @@ function show(next: Video) {
   $("error").textContent = next.state === "failed" ? next.error ?? "" : "";
   showControls(next);
   clearTimeout(poll);
-  if (working) poll = setTimeout(() => void refresh(), 1000);
+  const chatBusy = next.chat?.state === "downloading" || next.chat?.state === "waiting";
+  if (working || chatBusy) poll = setTimeout(() => void refresh(), working ? 1000 : 3000);
+  $("chat-note").textContent = !hasText(next) ? "" : next.chat?.state === "failed" ? "The chat could not be downloaded, so it is not used as a hint."
+    : chatBusy ? `Downloading the chat as an extra hint, ${Math.round(next.chat!.progress * 100)}%.` : "";
+  const chatArrived = before?.chat && before.chat.state !== "ready" && next.chat?.state === "ready";
 
   const grew = (c?.transcribed_seconds ?? 0) > (before?.coverage?.transcribed_seconds ?? 0);
   if (grew) void loadTranscript();
   if (hasText(next) && !hasText(before)) void restoreSearch(next);
-  else if (grew && next.state === "ready") void searchAgain(); // now with everything
+  else if (grew && next.state === "ready" || chatArrived) void searchAgain(); // now with everything
 }
 
 function showControls(v: Video | null) {
@@ -207,6 +211,7 @@ function clearResults() {
   $("related").hidden = true;
   $("notice").textContent = "";
   $("left-out").hidden = true;
+  $("chat-only").hidden = true;
   $("whole").hidden = true;
   $("searching").hidden = true;
   if (aiSearch) void api.stopAISearch(aiSearch).catch(() => {});
@@ -345,6 +350,7 @@ function showResults(key: VideoKey, found: SearchResponse, query: string) {
   $("outcome").textContent = {
     found: `Yes: ${places}`,
     possible: found.ai ? `Possibly: ${places}, the AI is not sure` : `Possibly: ${places}, weak matches only`,
+    chat_only: "Not found in what was said, but viewers wrote about it",
     not_found: found.ai && !found.whole ? `The AI found nothing in the most likely parts`
       : `No match in the ${percent}% that has been transcribed`,
   }[found.outcome];
@@ -356,6 +362,11 @@ function showResults(key: VideoKey, found: SearchResponse, query: string) {
   $("coverage").textContent = (found.ai && !found.whole ? `The AI read the most likely parts, chosen from ${percent}% of the audio.`
     : `Searched ${percent}% of the audio.`) + muted;
   $("notice").textContent = found.notice ?? "";
+  $("chat-only").hidden = found.chat_only.length === 0;
+  $<HTMLDetailsElement>("chat-only").open = found.outcome === "chat_only";
+  $("chat-only").querySelector("summary")!.textContent = `Only in chat (${found.chat_only.length})`;
+  $("chat-only-list").replaceChildren(...found.chat_only.map((r) => card(key, r)));
+  if (video?.chat?.state === "none") void refresh(); // this search may have started its download
   const leftOut = found.left_out ?? [];
   $("left-out").hidden = leftOut.length === 0;
   $("left-out").querySelector("summary")!.textContent = `Also said here (${leftOut.length})`;
@@ -374,7 +385,7 @@ function card(key: VideoKey, r: Result): HTMLElement {
   const early = r.start - r.seek_to;
   const box = element("div", "result");
   const jump = element("button", "jump");
-  const tag = { ai: r.confidence === "possible" ? "less sure" : "", word: "", close_spelling: "close spelling", related: "" }[r.match];
+  const tag = { ai: r.confidence === "possible" ? "less sure" : "", word: "", close_spelling: "close spelling", related: "", chat: `${r.viewers} viewers` }[r.match];
   jump.append(element("span", "", `${clock(r.start)} - ${clock(r.end)}`), element("span", "tag", tag));
   jump.title = "Jump there";
   jump.onclick = () => void goTo(key, r.seek_to);

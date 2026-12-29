@@ -31,6 +31,8 @@ class Settings:
     start_early_seconds: int = setting(10, RESULTS, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
     group_gap_seconds: int = setting(90, RESULTS, "Group matches (seconds)", "Matches closer together than this count as one discussion",
                                      low=10, high=600)
+    chat_hints: bool = setting(True, RESULTS, "Use chat as a hint", "What viewers write helps to find moments, but never counts as proof. "
+                               "The chat is downloaded from Twitch in the background")
     close_spelling: int = setting(80, RESULTS, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
 
 

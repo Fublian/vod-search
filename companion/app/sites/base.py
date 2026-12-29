@@ -34,3 +34,7 @@ class Site:
     def get_audio(self, video_id: str, folder: Path, progress) -> Path:
         """Downloads the audio, or returns it if it is already there. progress(0..1) may be called often."""
         raise NotImplementedError
+
+    def chat_command(self, video_id: str, target: Path) -> list[str] | None:
+        """Arguments for TwitchDownloaderCLI that save the chat, or None if this site has no chat we can get."""
+        return None

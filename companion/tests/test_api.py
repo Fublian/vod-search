@@ -1,17 +1,23 @@
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 from conftest import FakeEmbedder, spoken
 from fastapi.testclient import TestClient
 
-from app import audio, config, db, jobs as jobs_module, server
+from app import audio, chat, config, db, jobs as jobs_module, server
 from app.sites import SITES
 from app.sites.base import Metadata, SiteError
 from app.transcribe.base import Cancelled
 
 URL = "/v1/videos/twitch/1"
+
+
+CHAT = "".join(f"[0:05:0{i}] viewer{i}: malenia: so hard\n" for i in range(4)) + (
+    "[0:05:10] Nightbot: malenia\n[0:11:40] viewer1: !malenia\nstrange line\n" + "".join(
+    f"[0:15:0{i}] viewer{i}: @elden_fan hello\n" for i in range(4)))
 
 
 class FakeTranscriber:
@@ -53,6 +59,9 @@ def fake(monkeypatch):
                         np.zeros(int(min(n, 1500 - start) * audio.RATE), np.float32))
     monkeypatch.setattr(jobs_module, "make_transcriber", lambda settings: transcriber)
     monkeypatch.setattr(jobs_module, "make_embedder", FakeEmbedder)
+    monkeypatch.setattr(chat.ChatDownloads, "_install", lambda self: None)  # no real downloads in tests
+    monkeypatch.setattr(chat.ChatDownloads, "_download", lambda self, command: Path(
+        command[command.index("--output") + 1]).write_text(CHAT))
     return transcriber
 
 

@@ -78,3 +78,8 @@ class Twitch(Site):
             # By default yt-dlp skips parts it cannot fetch, and every later timestamp would be wrong.
             skip_unavailable_fragments=False)
         return type(folder)(info["requested_downloads"][0]["filepath"])
+
+    def chat_command(self, video_id, target):
+        # As text: for JSON it also fetches a profile of every viewer, which we do not need and takes minutes.
+        return ["chatdownload", "--id", video_id, "--output", str(target), "--temp-path", str(target.parent),
+                "--collision", "Overwrite"]

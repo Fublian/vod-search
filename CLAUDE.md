@@ -4,7 +4,7 @@ Chrome side panel that finds where a subject is spoken about in a video and jump
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
 **Current phase: 2.** AI search, AI settings and the transcript search are built. Waiting for the user to try them.
-Left in Phase 2: chat hints, Parakeet benchmark, test set: subjects the user remembers (the current ones were picked from the transcripts).
+Left in Phase 2: Parakeet benchmark, test subjects the user remembers (the current ones were picked from the transcripts).
 Phase 1 is done.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -59,6 +59,11 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - Never start an AI search without a click: it costs money or graphics memory. Reopening the panel only shows stored answers (`cached_only`). Raise `VERSION` in `ai/searches.py` after changing prompts or selection.
 - Graphics memory shown in the panel is measured live by Windows (`gpu.py`).
 
+**Chat** (`chat.py`, `search/chat.py`)
+- TwitchDownloaderCLI, fixed version, downloaded once. Ask for text output: JSON also fetches every viewer's profile and takes 4 times as long.
+- A moment needs 3 different viewers within a minute. @names and bots are removed; viewer names are never stored.
+- It only adds passages for the AI to read, and a separate "Only in chat" list. Failures are shown as a note and nothing else.
+
 **Search results**
 - Timestamps and quotes come from the database only. Reject segment IDs the model was not given.
 - Always state coverage: "No match in the 92% that has been transcribed", never "not discussed".
@@ -86,3 +91,5 @@ Test set over 3 VODs (32 places, 20 absent subjects), local 4B, normal search: 2
 
 Quotes of an AI result are chosen by meaning (`best_lines`), not by the AI: asking the 4B for them too made it miss 2 of 9 places.
 OpenAI `gpt-6-luna`, tried by the user on 4 subjects: 4 of 4 right, including "where to buy alcohol in Canada", which the 4B misses.
+
+With chat hints the 4B finds 31 of 32 with the same single wrong "yes". Chat of a 5-hour VOD: 25,000 to 41,000 messages, about 1 minute.

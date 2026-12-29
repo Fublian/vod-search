@@ -31,6 +31,14 @@ CREATE TABLE IF NOT EXISTS chunks (
   model TEXT NOT NULL, embedding BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chunks_video ON chunks(video_id);
+CREATE TABLE IF NOT EXISTS chat_status (
+  video_id INTEGER PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, messages INTEGER NOT NULL
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS chat USING fts5(   -- user is only a number, to count different people
+  message, video_id UNINDEXED, offset_s UNINDEXED, user UNINDEXED, tokenize='porter unicode61 remove_diacritics 2');
+CREATE TRIGGER IF NOT EXISTS videos_delete_chat AFTER DELETE ON videos BEGIN
+  DELETE FROM chat WHERE video_id = old.id;
+END;
 CREATE TABLE IF NOT EXISTS ai_answers (      -- so the same question costs nothing the second time
   video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
   question TEXT NOT NULL, answer TEXT NOT NULL, PRIMARY KEY (video_id, question)
@@ -122,6 +130,15 @@ def save_window(conn, video_id, start, end, segments, chunks, model):
             [(video_id, segments[a].start, segments[b].end, segments[a].id, segments[b].id, model,
               vector.astype("float32").tobytes()) for a, b, vector in chunks])
         conn.execute("INSERT INTO windows VALUES (?, ?, ?)", (video_id, start, end))
+
+
+def save_chat(conn, video_id, messages):
+    """messages: (text, seconds, number of the user)"""
+    with conn:
+        conn.execute("DELETE FROM chat WHERE video_id=?", (video_id,))
+        conn.executemany("INSERT INTO chat(message, video_id, offset_s, user) VALUES (?, ?, ?, ?)",
+                         [(text, video_id, at, user) for text, at, user in messages])
+        conn.execute("INSERT OR REPLACE INTO chat_status VALUES (?, ?)", (video_id, len(messages)))
 
 
 def as_segment(row) -> Segment:

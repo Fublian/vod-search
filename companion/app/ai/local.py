@@ -1,14 +1,13 @@
 """The AI on this PC: llama.cpp with one small model, started for a search and stopped right after."""
-import ctypes
 import secrets
 import socket
 import subprocess
 import time
-from ctypes import wintypes
 
 import httpx
 
 from ..config import data_dir
+from ..process import end_with_us
 from .base import AIError
 from .openai_compatible import OpenAICompatible
 
@@ -17,23 +16,6 @@ CONTEXT = 12288  # tokens the model can see at once; more needs more graphics me
 
 def folder():
     return data_dir() / "local-ai"
-
-
-def _end_with_us(process):
-    """Windows stops the process when the companion ends, however it ends. Or it would keep the graphics memory."""
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.CreateJobObjectW.restype = wintypes.HANDLE
-    kernel.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-    kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
-    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
-    job = kernel.CreateJobObjectW(None, None)
-    limits = (ctypes.c_ubyte * 144)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-    ctypes.c_uint32.from_buffer(limits, 16).value = 0x2000  # LimitFlags: KILL_ON_JOB_CLOSE
-    if not (kernel.SetInformationJobObject(job, 9, limits, len(limits))
-            and kernel.AssignProcessToJobObject(job, int(process._handle))):
-        process.kill()
-        raise AIError("The local AI could not be started safely")
-    return lambda: kernel.CloseHandle(job)
 
 
 class Local(OpenAICompatible):
@@ -51,7 +33,7 @@ class Local(OpenAICompatible):
              "--cache-ram", "0"],
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW)
-        self._release = _end_with_us(self.process)
+        self._release = end_with_us(self.process)
         self.pid = self.process.pid
         super().__init__(label, f"http://127.0.0.1:{port}/v1", key, "local",
                          {"temperature": 0, "max_tokens": 2000, "chat_template_kwargs": {"enable_thinking": False}})

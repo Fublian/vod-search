@@ -145,9 +145,11 @@ def combine(text, found, whole, conn, video) -> dict:
     """The AI's places first. Where the word is said but the AI saw nothing, the user can judge."""
     left_out = [r for r in text["results"]
                 if not any(r["start"] <= f["end"] + 15 and r["end"] >= f["start"] - 15 for f in found)]
+    chat = [c for c in text["chat_only"]
+            if not any(c["start"] - 60 < f["end"] and c["end"] + 5 > f["start"] for f in found)]
     sure = any(f["confidence"] == "strong" for f in found)
     lines = all_lines(conn, video["id"])
     words = sum(len(line["text"].split()) for line in lines)
-    return {**text, "ai": True, "whole": whole, "results": found, "left_out": left_out, "related": [],
-            "outcome": "found" if sure else "possible" if found else "not_found",
+    return {**text, "ai": True, "whole": whole, "results": found, "left_out": left_out, "related": [], "chat_only": chat,
+            "outcome": "found" if sure else "possible" if found else "chat_only" if chat and not left_out else "not_found",
             "words": words}

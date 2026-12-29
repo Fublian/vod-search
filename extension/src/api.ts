@@ -14,17 +14,19 @@ export type State =
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
   progress?: number; coverage?: Coverage;
+  chat?: { state: "none" | "waiting" | "downloading" | "ready" | "failed"; progress: number };
 }
 
 export interface Quote { segment_id: number; start: number; text: string }
 
 export interface Result {
   start: number; end: number; seek_to: number; confidence: "strong" | "possible";
-  match: "word" | "close_spelling" | "related" | "ai"; summary: string | null; quotes: Quote[];
+  match: "word" | "close_spelling" | "related" | "ai" | "chat"; viewers?: number; summary: string | null; quotes: Quote[];
 }
 
 export interface SearchResponse {
-  outcome: "found" | "possible" | "not_found"; coverage: Coverage; results: Result[]; related: Result[];
+  outcome: "found" | "possible" | "chat_only" | "not_found"; coverage: Coverage;
+  results: Result[]; related: Result[]; chat_only: Result[];
   // Only for an AI search. ai is false when it failed and these are word matches instead.
   ai?: boolean; notice?: string; whole?: boolean; left_out?: Result[]; words?: number;
 }

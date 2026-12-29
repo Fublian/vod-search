@@ -17,6 +17,7 @@ from .ai.base import AIError
 from .ai.find import EXPAND, Terms
 from .ai.install import Installer
 from .ai.searches import Searches, cached
+from .chat import ChatDownloads
 from .jobs import Jobs
 from .pipeline import remove
 from .search.keyword import terms
@@ -74,7 +75,7 @@ def checked(site, video_id):
     return site, video_id
 
 
-def describe(conn, jobs, site, video_id) -> dict:
+def describe(conn, jobs, chat, site, video_id) -> dict:
     video = db.find_video(conn, site, video_id)
     if not video:
         return {"site": site, "id": video_id, "state": "not_indexed"}
@@ -82,15 +83,16 @@ def describe(conn, jobs, site, video_id) -> dict:
     active = (site, video_id) == jobs.active
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
             "error": video["error"], "progress": round(jobs.fraction, 3) if active else 0, "stopping": active and jobs.stop_active,
-            "coverage": db.coverage(conn, video)}
+            "coverage": db.coverage(conn, video), "chat": chat.describe(conn, video)}
 
 
 def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
-    searches, installer = Searches(jobs), Installer()
+    searches, installer, chat = Searches(jobs), Installer(), ChatDownloads()
 
     def close():
         searches.stop()
         installer.stop()
+        chat.close()
         jobs.close()
 
     @asynccontextmanager
@@ -101,7 +103,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
 
     app = FastAPI(title="VOD Search", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.last_used = time.monotonic()
-    app.state.busy = lambda: jobs.busy or searches.busy or installer.busy
+    app.state.busy = lambda: jobs.busy or searches.busy or installer.busy or chat.busy
 
     @app.exception_handler(AIError)
     async def ai_problem(request, error):
@@ -149,7 +151,8 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         conn = connection()
         try:
             jobs.add(conn, site, video_id)
-            return describe(conn, jobs, site, video_id)
+            chat.want(conn, db.find_video(conn, site, video_id))
+            return describe(conn, jobs, chat, site, video_id)
         finally:
             conn.close()
 
@@ -158,7 +161,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         checked(site, video_id)
         conn = connection()
         try:
-            return describe(conn, jobs, site, video_id)
+            return describe(conn, jobs, chat, site, video_id)
         finally:
             conn.close()
 
@@ -169,9 +172,10 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         conn = connection()
         try:
             video = db.find_video(conn, site, video_id)
+            chat.cancel(site, video_id)
             if video and not jobs.cancel(conn, site, video_id):
                 remove(conn, video)
-            return describe(conn, jobs, site, video_id)
+            return describe(conn, jobs, chat, site, video_id)
         finally:
             conn.close()
 
@@ -195,6 +199,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
             video = db.find_video(conn, site, video_id)
             if not video or not db.transcribed_until(conn, video["id"]):
                 raise HTTPException(409, "This video has not been transcribed yet")
+            chat.want(conn, video)  # also for videos from before we used chat
             return search(conn, video, request.query, config.load(), jobs.embedder())
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
@@ -210,6 +215,8 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
             video = db.find_video(conn, site, video_id)
             if not video or not db.transcribed_until(conn, video["id"]):
                 raise HTTPException(409, "This video has not been transcribed yet")
+            if not request.cached_only:
+                chat.want(conn, video)
             if not terms(request.query):
                 raise HTTPException(400, "Type a subject to search for")
             # An answer about everything is also good enough when only the likely parts were asked for.
@@ -315,6 +322,7 @@ def main():
     handler = logging.handlers.RotatingFileHandler(
         config.data_dir() / "companion.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
     logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs every address
     jobs = Jobs()
 
     def stop():
