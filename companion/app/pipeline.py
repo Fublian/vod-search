@@ -10,6 +10,14 @@ from .sites.base import SiteError
 WINDOW = 600
 
 
+class Cancelled(Exception):
+    """Raised by a progress function to stop. What is finished stays, so the video can be continued."""
+
+
+class Busy(RuntimeError):
+    pass
+
+
 @contextmanager
 def only_one():
     """One indexing job at a time: there is one GPU, and two downloads would write the same file."""
@@ -17,8 +25,14 @@ def only_one():
         try:
             msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise RuntimeError("Another video is being transcribed. Wait until it is done.") from None
+            raise Busy("Another video is being transcribed. Wait until it is done.") from None
         yield
+
+
+def remove(conn, video):
+    db.remove_video(conn, video["id"])
+    for path in (data_dir() / "audio").glob(f"{video['site']}-{video['site_id']}.*"):
+        path.unlink()
 
 
 def index_video(conn, site, site_id, settings, make_transcriber, make_embedder, progress=lambda *a: None):
@@ -29,7 +43,7 @@ def index_video(conn, site, site_id, settings, make_transcriber, make_embedder, 
             return video_id
         try:
             _index(conn, site, site_id, video_id, settings, make_transcriber, make_embedder, progress)
-        except KeyboardInterrupt:
+        except (KeyboardInterrupt, Cancelled):
             db.update_video(conn, video_id, state="cancelled")
             raise
         except Exception as e:
@@ -68,6 +82,7 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
             sound = sound[:audio.quiet_cut(sound)]
             end = at + len(sound) / audio.RATE
         segments = transcriber.transcribe(sound)
+        progress("transcribing", at / total)  # a chance to stop before saving more
         for s in segments:
             s.start, s.end = round(s.start + at, 2), round(s.end + at, 2)
             s.words = [(round(a + at, 2), round(b + at, 2), w) for a, b, w in s.words]

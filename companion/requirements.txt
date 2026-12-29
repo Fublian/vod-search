@@ -2,7 +2,10 @@ faster-whisper==1.2.1
 yt-dlp[default,curl-cffi]
 nvidia-cublas-cu12
 nvidia-cudnn-cu12>=9,<10
+fastapi
 fastembed
+httpx
 numpy
 rapidfuzz
 pytest
+uvicorn

@@ -4,12 +4,10 @@ import sys
 import time
 
 from . import config, db
-from .pipeline import index_video
+from .pipeline import index_video, remove
 from .search.text import search
+from .sites import SITES
 from .sites.base import SiteError
-from .sites.twitch import Twitch
-
-SITES = [Twitch()]
 
 
 def clock(seconds):
@@ -18,18 +16,16 @@ def clock(seconds):
 
 
 def find_site(link):
-    for site in SITES:
+    for site in SITES.values():
         site_id = site.parse_url(link)
         if site_id:
             return site, site_id
     raise SiteError("That is not a Twitch VOD link. It should look like https://www.twitch.tv/videos/1234567890")
 
 
-def show_coverage(video, c):
-    playable = max(1, c["duration_seconds"] - c["muted_seconds"])
-    percent = min(100, int(100 * (c["transcribed_seconds"] + 1) / playable))
+def show_coverage(c):
     muted = f" {round(c['muted_seconds'] / 60)} min was muted by Twitch." if c["muted_seconds"] else ""
-    return percent, f"Searched {percent}% of the audio.{muted}"
+    return c["percent"], f"Searched {c['percent']}% of the audio.{muted}"
 
 
 def do_index(conn, args):
@@ -74,7 +70,7 @@ def do_search(conn, args):
     started = time.time()
     found = search(conn, video, args.subject, config.load(), embedder)
     took = time.time() - started
-    percent, coverage = show_coverage(video, found["coverage"])
+    percent, coverage = show_coverage(found["coverage"])
     results = found["results"]
     count = f"{len(results)} place{'s' if len(results) != 1 else ''}"
     print({"found": f"Yes: {count}", "possible": f"Possibly: {count}, weak matches only",
@@ -114,7 +110,7 @@ def do_remove(conn, args):
     if not video:
         print("That video is not in the library")
         return 1
-    db.remove_video(conn, video["id"])
+    remove(conn, video)
     print("Removed")
     return 0
 

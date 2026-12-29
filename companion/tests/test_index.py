@@ -65,7 +65,8 @@ def test_deleting_a_video_cleans_the_search_tables(conn, video):
 def test_coverage_leaves_out_muted_parts(conn, video):
     v = video(spoken(10, "hello"))
     db.set_muted(conn, v["id"], [(100, 200)])
-    assert db.coverage(conn, v) == {"transcribed_seconds": 900, "duration_seconds": 1000, "muted_seconds": 100}
+    assert db.coverage(conn, v) == {"transcribed_seconds": 900, "duration_seconds": 1000, "muted_seconds": 100,
+                                     "percent": 100}
 
 
 def test_settings():

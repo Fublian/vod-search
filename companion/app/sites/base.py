@@ -18,6 +18,9 @@ class Metadata:
 class Site:
     name: str
 
+    def valid_id(self, text: str) -> bool:
+        raise NotImplementedError
+
     def parse_url(self, text: str) -> str | None:
         """The video ID, or None if this is not a video on this site."""
         raise NotImplementedError

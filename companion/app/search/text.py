@@ -33,7 +33,7 @@ def _quote(conn, segment_id, at, video_id, shown):
         before, after = (n if n and n["id"] not in shown else None for n in (before, after))
         shown.update(n["id"] for n in (before, after) if n)
         parts = [before["text"] if before else "", s.text, after["text"] if after else ""]
-    return {"segment_id": s.id, "start": s.start, "text": " ".join(p for p in parts if p)}
+    return {"segment_id": s.id, "start": at, "text": " ".join(p for p in parts if p)}
 
 
 def search(conn, video, query, settings, embedder):

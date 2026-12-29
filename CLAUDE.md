@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current phase: 1.** The command-line version in `companion/` works. Next: HTTP API, launcher and installer, side panel.
+**Current phase: 1.** Command line, API, launcher and side panel work. Waiting for the user to try the panel before Phase 2.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
 
@@ -16,6 +16,8 @@ Work on one phase at a time. Do not start the next one until the user has report
 
 ## Commands
 ```
+launcher\install.ps1             register the launcher with Chrome (once, or after moving the folder)
+cd extension; npm run build       compile src/ to js/; then reload the extension in chrome://extensions
 .\vod index <link>              download and transcribe (continues where it stopped; --again starts over)
 .\vod search <link> "<subject>"
 .\vod list | remove <link> | settings [name value | reset]
@@ -23,6 +25,9 @@ cd companion; ..\.venv\Scripts\python.exe -m pytest -q
 ```
 Library, settings and models are in `%LOCALAPPDATA%\vod-search`, not in the repository.
 Settings are defined once in `companion/app/config.py`; their defaults are the recommended values. The side panel must show the same settings through the API.
+
+The companion (`companion/app/server.py`) keeps running old code until it is stopped; it stops itself after 30 idle minutes. Log: `%LOCALAPPDATA%\vod-search\companion.log`.
+The extension ID comes from `key` in `extension/manifest.json` and is repeated in `server.py` and `install.ps1`.
 
 ## Key rules
 **Security**

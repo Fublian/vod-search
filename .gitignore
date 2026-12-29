@@ -14,3 +14,10 @@ data/
 # written by phase0/launcher/install.ps1 (contains local paths)
 phase0/launcher/host.json
 phase0/launcher/launcher.bat
+
+# written by launcher/install.ps1
+launcher/host.json
+launcher/launcher.bat
+
+# compiled from extension/src
+extension/js/

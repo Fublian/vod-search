@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VOD Search</title>
+  <link rel="stylesheet" href="sidepanel.css">
+  <script type="module" src="js/sidepanel.js"></script>
+</head>
+<body>
+  <header>
+    <div id="title">VOD Search</div>
+    <button id="settings-button" class="quiet" aria-expanded="false" aria-controls="settings">Settings</button>
+  </header>
+
+  <section id="settings" hidden>
+    <div id="settings-list"></div>
+    <p id="settings-error" class="error" role="alert"></p>
+    <button id="settings-reset" class="quiet">Restore recommended settings</button>
+  </section>
+
+  <main>
+    <p id="info"></p>
+    <p id="error" class="error" role="alert"></p>
+    <progress id="progress" max="100" aria-label="Transcription progress" hidden></progress>
+    <button id="action" class="primary" hidden></button>
+
+    <form id="search" hidden>
+      <input id="query" type="search" maxlength="200" placeholder="What was talked about?" aria-label="Subject" required>
+      <button class="primary">Search</button>
+    </form>
+
+    <p id="outcome" role="status"></p>
+    <div id="results"></div>
+    <details id="related" hidden>
+      <summary>Related moments</summary>
+      <p class="note">Similar in meaning, but maybe not about this subject.</p>
+      <div id="related-list"></div>
+    </details>
+    <p id="coverage" class="note"></p>
+    <button id="remove" class="quiet" hidden>Delete this transcript</button>
+  </main>
+</body>
+</html>

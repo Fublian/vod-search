@@ -129,6 +129,10 @@ def coverage(conn, video) -> dict:
     muted = conn.execute("SELECT start_s, end_s FROM muted WHERE video_id=?", (video["id"],)).fetchall()
     done = sum(b - a for a, b in windows)
     muted_done = sum(max(0, min(b, d) - max(a, c)) for a, b in windows for c, d in muted)
-    return {"transcribed_seconds": round(done - muted_done, 1),
-            "duration_seconds": video["duration_s"] or 0,
-            "muted_seconds": round(sum(b - a for a, b in muted), 1)}
+    duration = video["duration_s"] or 0
+    muted_total = sum(b - a for a, b in muted)
+    spoken = done - muted_done
+    return {"transcribed_seconds": round(spoken, 1), "duration_seconds": duration,
+            "muted_seconds": round(muted_total, 1),
+            # Of the audio that can be heard. Rounded down, so 100 means everything.
+            "percent": min(100, int(100 * (spoken + 1) / max(1, duration - muted_total)))}

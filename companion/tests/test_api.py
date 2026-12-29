@@ -1,0 +1,135 @@
+import threading
+import time
+
+import numpy as np
+import pytest
+from conftest import FakeEmbedder, spoken
+from fastapi.testclient import TestClient
+
+from app import audio, config, db, jobs as jobs_module, server
+from app.sites import SITES
+from app.sites.base import Metadata, SiteError
+
+URL = "/v1/videos/twitch/1"
+
+
+class FakeTranscriber:
+    name = "fake"
+
+    def __init__(self):
+        self.go = threading.Event()   # each window waits for this
+        self.started = threading.Event()
+
+    def transcribe(self, sound):
+        self.started.set()
+        assert self.go.wait(5)
+        return [spoken(1, "hello gpu")]
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    transcriber = FakeTranscriber()
+    site = SITES["twitch"]
+
+    def get_audio(video_id, folder, progress):
+        folder.mkdir(exist_ok=True)
+        (folder / f"twitch-{video_id}.mp4").write_bytes(b"x")
+        return folder / f"twitch-{video_id}.mp4"
+
+    monkeypatch.setattr(site, "get_metadata", lambda video_id: Metadata(f"Title {video_id}", "Channel", 1500))
+    monkeypatch.setattr(site, "get_audio", get_audio)
+    monkeypatch.setattr(audio, "seconds", lambda path: 1500.0)
+    monkeypatch.setattr(audio, "decode", lambda path, start, n:
+                        np.zeros(int(min(n, 1500 - start) * audio.RATE), np.float32))
+    monkeypatch.setattr(jobs_module, "make_transcriber", lambda settings: transcriber)
+    monkeypatch.setattr(jobs_module, "make_embedder", FakeEmbedder)
+    return transcriber
+
+
+@pytest.fixture
+def client(data, fake):
+    app = server.create_app(jobs_module.Jobs(), "secret")
+    with TestClient(app, base_url="http://127.0.0.1:8765", headers={"Authorization": "Bearer secret"}) as c:
+        yield c
+        fake.go.set()
+
+
+def wait_for(client, state, url=URL):
+    for _ in range(200):
+        video = client.get(url).json()
+        if video["state"] == state:
+            return video
+        time.sleep(0.02)
+    raise AssertionError(f"expected {state}, got {video}")
+
+
+@pytest.mark.parametrize("headers, status", [
+    ({"Authorization": "Bearer wrong"}, 401), ({"Authorization": ""}, 401), ({"Host": "evil.example"}, 403),
+    ({"Origin": "https://evil.example"}, 403), ({"Origin": server.ORIGIN}, 200), ({}, 200)])
+def test_only_the_extension_gets_in(client, headers, status):
+    assert client.get("/health", headers=headers).status_code == status
+
+
+def test_only_real_video_ids(client):
+    for site, video_id in (("twitch", "../x"), ("twitch", "12a"), ("twitch", "https://x"), ("other", "1"),
+                           ("twitch", "١٢")):
+        assert client.post("/v1/videos", json={"site": site, "id": video_id}).status_code == 400
+
+
+def test_from_click_to_search(client, fake):
+    assert client.get(URL).json()["state"] == "not_indexed"
+    search = {"site": "twitch", "id": "1", "query": "gpu"}
+    assert client.post("/v1/search", json=search).status_code == 409
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})  # pressing twice does no harm
+    fake.go.set()
+    video = wait_for(client, "ready")
+    assert video["title"] == "Title 1" and video["coverage"]["percent"] == 100
+    r = client.post("/v1/search", json=search).json()
+    assert r["outcome"] == "found" and r["results"][0]["start"] == 1.5
+    assert client.delete(URL).json()["state"] == "not_indexed"
+
+
+def test_cancel_and_continue(client, fake):
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    client.post("/v1/videos", json={"site": "twitch", "id": "2"})
+    assert fake.started.wait(5)
+    assert client.get("/v1/videos/twitch/2").json()["state"] == "queued"
+    assert client.delete("/v1/videos/twitch/2").json()["state"] == "cancelled"
+    assert client.delete(URL).json()["stopping"] is True
+    fake.go.set()
+    assert wait_for(client, "cancelled")["stopping"] is False
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    wait_for(client, "ready")
+
+
+def test_failure_is_shown_and_can_be_retried(client, fake, monkeypatch):
+    def broken(video_id):
+        raise SiteError("Twitch: Video does not exist")
+    fake.go.set()
+    with monkeypatch.context() as m:
+        m.setattr(SITES["twitch"], "get_metadata", broken)
+        client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+        assert wait_for(client, "failed")["error"] == "Twitch: Video does not exist"
+    client.post("/v1/videos", json={"site": "twitch", "id": "1"})
+    assert wait_for(client, "ready")["error"] is None
+
+
+def test_unfinished_video_continues_after_restart(data, fake):
+    conn = db.connect(config.data_dir() / "library.db")
+    db.update_video(conn, db.add_video(conn, "twitch", "1"), state="transcribing")
+    conn.close()
+    fake.go.set()
+    with TestClient(server.create_app(jobs_module.Jobs(), "secret"), base_url="http://127.0.0.1:8765",
+                    headers={"Authorization": "Bearer secret"}) as c:
+        wait_for(c, "ready")
+
+
+def test_settings(client):
+    by_name = {s["name"]: s for s in client.get("/v1/settings").json()}
+    assert by_name["batch_size"]["value"] == 8 and by_name["batch_size"]["choices"] == [4, 8, 16]
+    changed = client.put("/v1/settings", json={"name": "keep_audio", "value": True}).json()
+    assert next(s for s in changed if s["name"] == "keep_audio")["value"] is True
+    bad = client.put("/v1/settings", json={"name": "batch_size", "value": 5})
+    assert bad.status_code == 400 and "4, 8, 16" in bad.json()["detail"]
+    assert all(s["value"] == s["default"] for s in client.delete("/v1/settings").json())

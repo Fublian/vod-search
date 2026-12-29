@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "VOD Search",
+  "description": "Find where a subject is talked about in a Twitch VOD, and jump there.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApZZaDlFyj7beol92RNiuobR2ePX+wSY8/lXscEh6Ok7xmSFBdcGyOgYBmxXRLFxeQKOtlWd0FhJeOcWtpZ5QHd5tzXGEtHovg2hCuCoB/lfxhgwubeWji86H2HYZsutfzpJ7w+AKUgZU7QMI7+0QoxGUL+L+AHScNdqVhu5mLysuhCxwOFg9ahlhSIhggF9XdU2pApK3MFUg6DrzTqJyTQjE9rHJBwZJrI/9Q6WLaZh80tKT5888BK+LaAGFSa2eAu0sJLtrCFFpTdBQ6AqM4Eat3GO7vZdINoA54EgaepEH/jaxl1vsQ+n75xiT5oGTxOVEJBNh1zicQQWVpccfRwIDAQAB",
+  "permissions": ["sidePanel", "scripting", "storage", "nativeMessaging", "alarms", "notifications"],
+  "host_permissions": ["https://www.twitch.tv/*", "http://127.0.0.1:8765/*"],
+  "background": { "service_worker": "js/background.js", "type": "module" },
+  "side_panel": { "default_path": "sidepanel.html" },
+  "icons": { "128": "icon.png" },
+  "action": { "default_title": "VOD Search", "default_icon": "icon.png" }
+}

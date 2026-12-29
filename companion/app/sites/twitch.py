@@ -30,6 +30,9 @@ def muted_ranges(playlist: str) -> list:
 class Twitch(Site):
     name = "twitch"
 
+    def valid_id(self, text):
+        return re.fullmatch(r"[0-9]{1,20}", text) is not None
+
     def parse_url(self, text):
         match = VOD.fullmatch(text.strip())
         return match[1] if match else None

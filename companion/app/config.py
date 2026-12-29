@@ -15,20 +15,20 @@ def data_dir() -> Path:
     return path
 
 
-def setting(default, help, choices=None, low=None, high=None):
-    return field(default=default, metadata={"help": help, "choices": choices, "low": low, "high": high})
+def setting(default, label, help, choices=None, low=None, high=None):
+    return field(default=default, metadata={"label": label, "help": help, "choices": choices, "low": low, "high": high})
 
 
 @dataclass(frozen=True)
 class Settings:
-    batch_size: int = setting(8, "Higher is a little faster but uses more video memory", choices=(4, 8, 16))
-    word_timestamps: bool = setting(True, "Jump to the exact word instead of the start of the sentence")
-    language: str = setting("en", "Language spoken in the videos, or auto", choices=("en", "auto"))
-    keep_audio: bool = setting(False, "Keep the downloaded audio after transcribing")
-    start_early_seconds: int = setting(10, "Start playback this long before a match", low=0, high=60)
-    group_gap_seconds: int = setting(90, "Matches closer together than this count as one discussion",
+    batch_size: int = setting(8, "Batch size", "Higher is a little faster but uses more video memory", choices=(4, 8, 16))
+    word_timestamps: bool = setting(True, "Exact-word jumps", "Jump to the exact word instead of the start of the sentence")
+    language: str = setting("en", "Language", "Language spoken in the videos, or auto", choices=("en", "auto"))
+    keep_audio: bool = setting(False, "Keep audio", "Keep the downloaded audio after transcribing")
+    start_early_seconds: int = setting(10, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
+    group_gap_seconds: int = setting(90, "Group matches (seconds)", "Matches closer together than this count as one discussion",
                                      low=10, high=600)
-    close_spelling: int = setting(80, "How similar a misspelled word must be, in percent", low=70, high=100)
+    close_spelling: int = setting(80, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
 
 
 FIELDS = {f.name: f for f in dataclasses.fields(Settings)}
@@ -90,3 +90,10 @@ def save(name, value) -> Settings:
 def reset() -> Settings:
     _write({})
     return load()
+
+
+def describe() -> list[dict]:
+    """Everything the settings page needs to draw itself."""
+    current = load()
+    return [{"name": name, "value": getattr(current, name), "default": f.default, **f.metadata}
+            for name, f in FIELDS.items()]

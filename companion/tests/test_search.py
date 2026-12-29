@@ -7,6 +7,7 @@ def test_jumps_to_the_word_not_the_sentence(video, find):
     assert r["outcome"] == "found"
     assert r["results"][0]["start"] == 103
     assert r["results"][0]["seek_to"] == 93
+    assert r["results"][0]["quotes"][0]["start"] == 103
 
 
 def test_finds_other_forms_of_the_word(video, find):
