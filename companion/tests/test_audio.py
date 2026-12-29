@@ -1,3 +1,4 @@
+import wave
 import subprocess
 
 import numpy as np
@@ -23,3 +24,15 @@ def test_length_and_positions(tone):
     assert len(sound) == 10 * audio.RATE
     loud = np.abs(sound) > 0.05
     assert np.flatnonzero(loud)[-1] / audio.RATE == pytest.approx(5, abs=0.1)
+
+
+def test_decode_from_a_tiny_fraction(tmp_path):
+    """Python writes 0.0000099 as 9.9e-06, which ffmpeg does not understand."""
+    path = tmp_path / "tone.wav"
+    with wave.open(str(path), "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(audio.RATE)
+        f.writeframes(b"\1\0" * audio.RATE * 3)
+    assert len(audio.decode(path, 9.920629963744432e-06, 2)) == 2 * audio.RATE
+    assert len(audio.decode(path, 1, 0.5)) == audio.RATE // 2

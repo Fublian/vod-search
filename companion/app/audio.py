@@ -24,7 +24,7 @@ def seconds(path) -> float:
 def decode(path, start, length) -> np.ndarray:
     """One window as 16 kHz mono float32."""
     done = subprocess.run(
-        ["ffmpeg", "-v", "error", "-nostdin", "-ss", str(start), "-t", str(length), "-i", str(path),
+        ["ffmpeg", "-v", "error", "-nostdin", "-ss", f"{start:.6f}", "-t", f"{length:.6f}", "-i", str(path),
          "-vn", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"], capture_output=True)
     if done.returncode:
         raise RuntimeError(f"ffmpeg could not read the audio: {done.stderr.decode(errors='replace').strip()[-300:]}")
