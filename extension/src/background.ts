@@ -155,5 +155,5 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 chrome.notifications.onClicked.addListener((id) => {
   chrome.notifications.clear(id);
   const [site, videoId] = id.split("/");
-  if ((site === "twitch" || site === "youtube") && videoId) void chrome.tabs.create({ url: link({ site, id: videoId }) });
+  if ((site === "twitch" || site === "youtube" || site === "kick") && videoId) void chrome.tabs.create({ url: link({ site, id: videoId }) });
 });

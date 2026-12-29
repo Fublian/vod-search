@@ -5,7 +5,8 @@ import { $, clock, element, message } from "./dom.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
-import { getTime, link, parseChannel, parseUrl, seek, siteName } from "./sites.js";
+import { showLibrary, updateLibrary } from "./library.js";
+import { getTime, openAt, parseChannel, parseUrl, seek, siteName } from "./sites.js";
 
 let tabId: number | undefined;
 let current: VideoKey | null | undefined; // undefined until the first look at the tab
@@ -54,6 +55,7 @@ function showHome(url: string | undefined, on: boolean) {
   const site = siteName(url);
   $("home-title").textContent = site ? `Open a video on ${site}` : "This page has no video to search";
   $("home-text").textContent = site ? "Choose a video or a live stream, and it appears here." : "VOD Search works on these sites:";
+  if (on) void showLibrary();
   if (on && tab !== "settings" && tab !== "home") previous = tab;
   openTab(tab === "settings" ? tab : on ? "home" : tab === "home" ? previous : tab);
 }
@@ -97,7 +99,7 @@ async function findLive(login: string) {
     const found = await api.getChannel(login);
     if (channel !== login) return;
     if (found.id) {
-      startWith({ site: "twitch", id: found.id }, "");
+      startWith({ site: login.split("/")[0]!, id: found.id }, "");
       await refresh();
     } else if (found.live) {
       problem("This stream is live, but it has no VOD that can be opened. The streamer has probably turned VODs off, so there is nothing to search. "
@@ -152,6 +154,13 @@ function showProblem(text: string, button: string) {
   });
 }
 
+/** From how fast it went so far. It gets a new number about once a second, so steps of 5 are calmer to look at. */
+function timeLeft({ left }: Video): string {
+  if (left === undefined || left === null) return "";
+  if (left < 3) return ", almost done";
+  return left <= 55 ? `, about ${Math.ceil(left / 5) * 5} s left` : `, about ${Math.round(left / 60)} min left`;
+}
+
 /** How long ago the last transcribed moment of a live stream was said. */
 function ago({ said_at }: Video): string {
   if (!said_at) return "";
@@ -171,8 +180,8 @@ function showInfo(next: Video) {
       ? "Not transcribed yet. This takes seconds if the video has captions, otherwise about a minute per hour."
       : "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
     queued: next.ahead ? `In the queue. ${next.ahead} video${next.ahead === 1 ? " is" : "s are"} before this one` : "Starting...",
-    downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%`,
-    transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%`,
+    downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%${timeLeft(next)}`,
+    transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%${timeLeft(next)}`,
     ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
     live: `${next.live ? "Live" : "Ended, but YouTube is still working on it"}. Transcribed up to ${clock(next.until ?? 0)}${ago(next)}`,
     failed: "Transcription failed",
@@ -190,6 +199,7 @@ function show(next: Video) {
   const old = video;
   video = next;
   const working = api.isWorking(next.state);
+  if (old?.state !== next.state) void updateLibrary();
   if (old && api.isWorking(old.state) && !working) void tellBackground({ type: "check" });
 
   $("title").textContent = next.title ?? "VOD Search";
@@ -201,7 +211,7 @@ function show(next: Video) {
   const chatBusy = next.chat?.state === "downloading" || next.chat?.state === "waiting";
   if (working || chatBusy || next.keep_up) poll = setTimeout(() => void refresh(), working ? 1000 : 3000);
   $("chat-note").textContent = !hasText(next) ? "" : next.chat?.state === "failed" ? "The chat could not be downloaded, so it is not used as a hint."
-    : chatBusy ? `Downloading the chat as an extra hint, ${Math.round(next.chat!.progress * 100)}%.` : "";
+    : chatBusy ? `Downloading the chat as an extra hint${next.chat!.progress ? `, ${Math.round(next.chat!.progress * 100)}%` : ""}.` : "";
   const chatArrived = old?.chat && old.chat.state !== "ready" && next.chat?.state === "ready";
 
   const grew = (c?.transcribed_seconds ?? 0) > (old?.coverage?.transcribed_seconds ?? 0);
@@ -524,7 +534,7 @@ async function goTo(key: VideoKey, seconds: number) {
   if (tabId === undefined || !isCurrent(key)) return;
   $("error").textContent = "";
   try {
-    if (channel) await chrome.tabs.update(tabId, { url: link(key, seconds) }); // from the live page to its VOD
+    if (channel) await openAt(tabId, key, seconds); // from the live page to its VOD
     else await seek(tabId, key, seconds);
   } catch (e) {
     const text = `Could not jump: ${message(e)}`;
@@ -606,6 +616,7 @@ async function showStatus() {
   const active = status?.active ?? [];
   for (const key of active) if (!watching.has(name(key))) void tellBackground({ type: "watch", key });
   watching = new Set(active.map(name));
+  if (tab === "home" && status && (active.length || status.queued)) void updateLibrary();
   if (video?.state === "not_indexed") $("action").textContent = transcribeLabel();
 }
 

@@ -9,7 +9,9 @@ from conftest import FakeEmbedder, spoken
 from app import audio, config, db, pipeline
 from app.search.chunk import make_chunks
 from app.sites.base import Metadata, Site, SiteError
-from app.sites.twitch import Twitch, muted_ranges, playlist_parts
+from app.sites.hls import playlist_parts
+from app.sites.kick import Kick
+from app.sites.twitch import Twitch, muted_ranges
 from app.transcribe.faster_whisper import split_at_pauses
 
 
@@ -218,8 +220,50 @@ PLAYLIST = """#EXTM3U
 
 def test_live_playlist():
     parts = playlist_parts(PLAYLIST, "https://cdn.example/a/index.m3u8")
-    assert parts[1] == (10, 9.5, "https://cdn.example/a/1.mp4", "https://cdn.example/a/init-0.mp4")
+    assert parts[1] == (10, 9.5, "https://cdn.example/a/1.mp4", "https://cdn.example/a/init-0.mp4", 1)
     assert parts[2][0] == 19.5 and parts[2][3].endswith("init-1.mp4")
+
+
+def test_pieces_with_another_clock_are_another_group():
+    parts = playlist_parts("#EXTINF:10,\n0.ts\n#EXT-X-DISCONTINUITY\n#EXTINF:10,\n1.ts\n#EXTINF:10,\n2.ts\n", "https://x.example/a.m3u8")
+    assert [p[4] for p in parts] == [0, 1, 1] and [p[3] for p in parts] == [None] * 3
+
+
+KICK = "xqc.01a2b92f-fe60-71f0-b530-fa732e241249"
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://kick.com/xQc/videos/01a2b92f-fe60-71f0-b530-fa732e241249?t=60", KICK),
+    ("kick.com/xqc/videos/01a2b92f-fe60-71f0-b530-fa732e241249", KICK),
+    ("https://kick.com/xqc", None), ("https://kick.com/xqc/videos/123", None),
+    ("https://evil.example/kick.com/xqc/videos/01a2b92f-fe60-71f0-b530-fa732e241249", None)])
+def test_kick_links(url, expected):
+    assert Kick().parse_url(url) == expected
+    assert not expected or Kick().valid_id(expected) and expected in Kick().parse_url(Kick().link(expected, 5))
+    assert not Kick().valid_id("../x.01a2b92f-fe60-71f0-b530-fa732e241249")
+
+
+def test_kick_live(monkeypatch):
+    uuid = KICK.partition(".")[2]
+    answers = {"xqc/videos": [{"is_live": False, "video": {"uuid": "x"}}, {"is_live": True, "video": {"uuid": uuid}}],
+               "novods/videos": [], "novods": {"livestream": {"id": 1}}, "off/videos": [], "off": {"livestream": None}}
+    monkeypatch.setattr(Kick, "_ask", staticmethod(answers.get))
+    assert Kick().live_vod("xqc") == (True, KICK)
+    assert Kick().live_vod("novods") == (True, None)
+    assert Kick().live_vod("off") == Kick().live_vod("nobody") == (False, None)
+
+
+def test_finished_video_in_parts(conn, monkeypatch, data):
+    """Kick: no download of the whole video. The sound may end a little before the picture."""
+    class Site(LiveSite):
+        def get_metadata(self, video_id):
+            return Metadata("Title", "Channel", 1500, parts=[1])
+    monkeypatch.setattr(audio, "decode", lambda path, skip, n: np.zeros(int(min(n, 1492 - at[-1]) * audio.RATE), np.float32))
+    at, get_part = [], Site.get_part
+    monkeypatch.setattr(Site, "get_part", lambda self, meta, start, *a: at.append(start) or get_part(self, meta, start, *a))
+    video_id = pipeline.index_video(conn, Site(), "1", config.load(), FakeTranscriber, FakeEmbedder)
+    assert db.find_video(conn, "twitch", "1")["state"] == "ready" and db.transcribed_until(conn, video_id) == 1500
+    assert len(at) == 3 and not list((data / "audio").iterdir())
 
 
 def test_live_part_never_mixes_two_headers(data, monkeypatch):

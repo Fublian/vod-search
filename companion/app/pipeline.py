@@ -74,7 +74,7 @@ def index_video(conn, site, site_id, settings, make_transcriber, make_embedder, 
 def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embedder, progress):
     db.update_video(conn, video_id, state="downloading", error=None)
     progress("downloading", 0)
-    was_live = db.find_video(conn, site.name, site_id)["live"]
+    was_live = db.find_video(conn, site.name, site_id)["began_at"]
     meta = site.get_metadata(site_id)
     db.update_video(conn, video_id, title=meta.title, channel=meta.channel, duration_s=meta.duration,
                     published_at=meta.published_at, language=settings.language, live=int(meta.live and not meta.over))
@@ -92,7 +92,8 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
             _save_captions(conn, video_id, at, meta.duration, *captions, make_embedder(), progress)
             return
     folder, path = data_dir() / "audio", None
-    if meta.live:
+    in_parts = meta.live or bool(meta.parts)
+    if in_parts:
         total = meta.duration
     else:
         path = site.get_audio(site_id, folder, lambda f: progress("downloading", f))
@@ -109,15 +110,16 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
         transcriber, embedder = make_transcriber(), make_embedder()
         db.update_video(conn, video_id, transcript_source=transcriber.name)
     while at < total - enough:
-        if meta.live:
+        if in_parts:
             at, sound = _live_sound(site, meta, at, folder)
         else:
             sound = audio.decode(path, at, WINDOW)
         if len(sound) == 0:
             raise RuntimeError(f"The audio could not be read from {at:.0f} s")
         end = total
-        if at + WINDOW < total or meta.live:
-            if not meta.live or len(sound) > 120 * audio.RATE:  # live: the last sentence is not over
+        reaches = at + len(sound) / audio.RATE
+        if at + WINDOW < total or meta.live or reaches < total - 15:  # there is more to come
+            if not in_parts or len(sound) > 120 * audio.RATE:  # never in the middle of a sentence
                 sound = sound[:audio.quiet_cut(sound)]
             end = at + len(sound) / audio.RATE
         segments = transcriber.transcribe(sound)
@@ -134,7 +136,7 @@ def _index(conn, site, site_id, video_id, settings, make_transcriber, make_embed
         progress("live", 1)
         return
     db.update_video(conn, video_id, state="ready")
-    if not settings.keep_audio:
+    if path and not settings.keep_audio:
         path.unlink()
     progress("ready", 1)
 

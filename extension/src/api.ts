@@ -14,7 +14,8 @@ export type State =
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
   source?: string | null; // "whisper:turbo", "youtube:auto" or "youtube:captions"
-  progress?: number; ahead?: number; // videos that are done before this one
+  progress?: number; left?: number | null; // seconds until this state is done, once that is known
+  ahead?: number; // videos that are done before this one
   live?: boolean; keep_up?: boolean; next_update?: number | null; // seconds
   coverage?: Coverage; until?: number; // seconds transcribed so far
   said_at?: number | null; // live: the clock time (Unix) of that moment
@@ -111,6 +112,9 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
   return data as T;
 }
 
+/** One line in the list of videos. */
+export interface Item extends VideoKey { title: string | null; channel: string | null; state: State; live: boolean; duration: number | null; percent: number }
+
 /** Asks without ever starting the companion. null means it is not running. */
 async function peek<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
   const { connection: made } = await chrome.storage.session.get("connection") as { connection?: Connection };
@@ -129,8 +133,10 @@ async function peek<T>(path: string, method = "GET", body?: unknown): Promise<T 
 
 const path = ({ site, id }: VideoKey) => `/v1/videos/${encodeURIComponent(site)}/${encodeURIComponent(id)}`;
 
-export const getChannel = (login: string) =>
-  call<{ live: boolean; id: string | null }>("GET", `/v1/twitch/${encodeURIComponent(login)}`);
+/** channel: for example "twitch/name" */
+export const getChannel = (channel: string) => call<{ live: boolean; id: string | null }>("GET", `/v1/channels/${channel}`);
+export const getLibrary = () => call<Item[]>("GET", "/v1/videos");
+export const peekLibrary = () => peek<Item[]>("/v1/videos");
 export const getVideo = (key: VideoKey) => call<Video>("GET", path(key));
 /** again: throw the transcript away and use speech recognition instead of captions. */
 export const transcribe = (key: VideoKey, again = false) =>

@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 
 class VideoKey(BaseModel):
     site: str = Field(max_length=20)
-    id: str = Field(max_length=40)
+    id: str = Field(max_length=80)
 
 
 class AddRequest(VideoKey):
@@ -99,7 +99,7 @@ def describe(conn, jobs, chat, site, video_id) -> dict:
     said_at = video["began_at"] + until if video["live"] and video["began_at"] and until else None
     return {"site": site, "id": video_id, "state": state, "title": video["title"], "channel": video["channel"],
             "error": video["error"], "source": video["transcript_source"], "progress": round(run.fraction, 3) if run else 0,
-            "stopping": run is not None and run.stopping, "ahead": jobs.ahead(key),
+            "left": run.seconds_left() if run else None, "stopping": run is not None and run.stopping, "ahead": jobs.ahead(key),
             "live": bool(video["live"]), "keep_up": key in jobs.following, "next_update": jobs.next_update(key),
             "coverage": db.coverage(conn, video), "until": until, "said_at": said_at, "chat": chat.describe(conn, video)}
 
@@ -164,16 +164,27 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         stop()
         return {"stopped": True}
 
-    @app.get("/v1/twitch/{login}")
-    def twitch_channel(login: str):
+    @app.get("/v1/channels/{site}/{login}")
+    def channel(site: str, login: str):
         """For the page of a channel: is it live, and which VOD is being made of it?"""
-        if not re.fullmatch(r"[A-Za-z0-9_]{1,25}", login):
-            raise HTTPException(400, "That is not a Twitch channel")
+        if site not in ("twitch", "kick") or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", login):
+            raise HTTPException(400, "That is not a channel this program supports")
         try:
-            live, vod = SITES["twitch"].live_vod(login.lower())
+            live, vod = SITES[site].live_vod(login.lower())
         except SiteError as e:
             raise HTTPException(502, str(e)) from None
         return {"live": live, "id": vod}
+
+    @app.get("/v1/videos")
+    def library():
+        """Every video, the newest first."""
+        conn = connection()
+        try:
+            return [{"site": v["site"], "id": v["site_id"], "title": v["title"], "channel": v["channel"], "state": v["state"],
+                     "live": bool(v["live"]), "duration": v["duration_s"], "percent": db.coverage(conn, v)["percent"]}
+                    for v in conn.execute("SELECT * FROM videos ORDER BY id DESC").fetchall()]
+        finally:
+            conn.close()
 
     @app.post("/v1/videos")
     def add(key: AddRequest):

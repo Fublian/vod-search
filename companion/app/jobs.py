@@ -34,6 +34,25 @@ class Run:
     stopping: bool = False
     transcriber: object = None  # exists only while this run uses the graphics card
     transcribing: bool = False  # a part is on the graphics card right now
+    state: str = ""
+    marks: list = field(default_factory=list)  # (time, fraction) of the first, second and last progress in this state
+
+    def note(self, state, fraction):
+        now, self.fraction = time.monotonic(), fraction
+        if state != self.state:
+            self.state, self.marks = state, [(now, fraction)]
+        elif fraction > self.marks[-1][1]:
+            self.marks[2 if len(self.marks) > 2 else len(self.marks):] = [(now, fraction)]
+
+    def seconds_left(self) -> int | None:
+        """Of the current state, from the speed so far. None until that is known."""
+        if len(self.marks) < 2:
+            return None
+        # The first part also loads the model, so leave it out once there are more.
+        (start, a), (end, b) = self.marks[-2 if len(self.marks) > 2 else 0], self.marks[-1]
+        if end - start < 1:
+            return None
+        return max(0, round((1 - b) * (end - start) / (b - a) - (time.monotonic() - end)))
 
 
 @dataclass
@@ -262,7 +281,7 @@ class Jobs:
         busy = failed = False
 
         def progress(state, fraction):
-            run.fraction = fraction
+            run.note(state, fraction)
             if run.stopping or self.closing:
                 raise Cancelled
 

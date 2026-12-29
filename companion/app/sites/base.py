@@ -54,7 +54,7 @@ class Metadata:
     live: bool = False                         # still going on: get_part instead of get_audio
     over: bool = False                         # a live video that has ended, but is not a normal video yet
     begins: float = 0.0                        # of a live video, the earliest moment that can be fetched
-    parts: list = field(default_factory=list)  # of a live video, what get_part needs
+    parts: list = field(default_factory=list)  # what get_part needs. If filled, it is used for finished videos too
     captions: dict | None = None               # what get_transcript needs, if the site has captions
 
 
@@ -88,6 +88,10 @@ class Site:
         It begins later than start if there is nothing at start. It may be shorter than length."""
         raise NotImplementedError
 
+    def live_vod(self, login: str) -> tuple[bool, str | None]:
+        """Whether this channel is live, and the VOD that is being made of it, if the streamer keeps those."""
+        raise NotImplementedError
+
     def chat_command(self, video_id: str, target: Path) -> list[str] | None:
-        """Arguments for TwitchDownloaderCLI that save the chat, or None if this site has no chat we can get."""
+        """Arguments for the program that saves the chat (see chat.py), or None if this site has no chat we can get."""
         return None

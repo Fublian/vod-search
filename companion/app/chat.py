@@ -1,8 +1,10 @@
 """Downloads what viewers wrote. Only a hint: a problem here never stops a transcription or a search."""
+import json
 import logging
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import zipfile
 
@@ -33,10 +35,36 @@ def read_messages(path) -> list[tuple[str, float, int]]:
             if not match:
                 continue
             hours, minutes, seconds, name, text = match.groups()
-            text = " ".join(re.sub(r"@\w+", " ", text).split())[:500]  # @names are viewers, not subjects
-            if text and not text.startswith("!") and name.lower() not in BOTS:
+            if text := useful(name, text):
                 at = int(hours) * 3600 + int(minutes) * 60 + int(seconds)
                 messages.append((text, at, users.setdefault(name, len(users))))
+    return messages
+
+
+def useful(name, text) -> str:
+    """What is left of a message without names, or nothing if it is a command or from a bot."""
+    text = " ".join(re.sub(r"@[\w.-]+", " ", text).split())[:500]  # @names are viewers, not subjects
+    return "" if text.startswith("!") or name.lower().lstrip("@") in BOTS else text
+
+
+def read_youtube(path) -> list[tuple[str, float, int]]:
+    """The same from the chat that yt-dlp saves: one JSON object for each line."""
+    users, messages = {}, []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            try:
+                replay = json.loads(line)["replayChatItemAction"]
+                at = int(replay["videoOffsetTimeMsec"]) / 1000
+                items = [a["addChatItemAction"]["item"] for a in replay["actions"] if "addChatItemAction" in a]
+                for item in items:
+                    m = item.get("liveChatTextMessageRenderer") or item.get("liveChatPaidMessageRenderer")
+                    if not m or at <= 0:  # memberships and such; 0 is the waiting room, from before the start
+                        continue
+                    text = "".join(r.get("text", " ") for r in (m.get("message") or {}).get("runs", []))  # no emoji
+                    if text := useful((m.get("authorName") or {}).get("simpleText", ""), text):
+                        messages.append((text, at, users.setdefault(m["authorExternalChannelId"], len(users))))
+            except (ValueError, LookupError, TypeError, AttributeError):
+                continue  # another kind of line
     return messages
 
 
@@ -136,17 +164,27 @@ class ChatDownloads:
         archive.unlink()
 
     def _get(self, site, site_id):
-        self._install()
-        target = config.data_dir() / "chat" / f"{site}-{site_id}.txt"
-        target.parent.mkdir(exist_ok=True)
+        folder = config.data_dir() / "chat"
+        folder.mkdir(exist_ok=True)
+        target = folder / f"{site}-{site_id}.txt"
+        command = SITES[site].chat_command(site_id, target)
         try:
-            self._download([str(tool_path()), *SITES[site].chat_command(site_id, target)])
-            messages = read_messages(target)
+            if site == "youtube":
+                self._download([sys.executable, "-m", "yt_dlp", *command])
+                saved = target.with_name(target.name + ".live_chat.json")
+                messages = read_youtube(saved) if saved.exists() else []  # most videos have no chat
+            else:
+                self._install()
+                self._download([str(tool_path()), *command])
+                messages = read_messages(target)
         finally:
-            target.unlink(missing_ok=True)
+            for left in folder.glob(target.name + "*"):
+                left.unlink()
         conn = db.connect(config.data_dir() / "library.db")
         try:
             video = db.find_video(conn, site, site_id)
+            if site == "youtube" and video and video["duration_s"] and messages and max(m[1] for m in messages) > video["duration_s"] + 600:
+                raise RuntimeError("the chat is longer than the video, so its times cannot be trusted")
             if video:  # it may have been deleted meanwhile
                 db.save_chat(conn, video["id"], messages)
                 log.info("Chat of %s %s: %d messages", site, site_id, len(messages))

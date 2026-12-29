@@ -20,7 +20,7 @@ def setting(default, group, label, help, choices=None, low=None, high=None):
 
 
 # In this order in the panel. A setting for one site belongs in the section of that site.
-TRANSCRIBING, RESULTS, LIVE, TWITCH, YOUTUBE = "Transcribing", "Search results", "Live streams", "Twitch", "YouTube"
+TRANSCRIBING, RESULTS, LIVE, YOUTUBE = "Transcribing", "Search results", "Live streams", "YouTube"
 
 
 @dataclass(frozen=True)
@@ -35,10 +35,10 @@ class Settings:
     group_gap_seconds: int = setting(90, RESULTS, "Group matches (seconds)", "Matches closer together than this count as one discussion",
                                      low=10, high=600)
     close_spelling: int = setting(80, RESULTS, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
+    chat_hints: bool = setting(True, RESULTS, "Use chat as a hint", "What viewers write helps to find moments, but never counts as proof. "
+                               "The chat of Twitch VODs and finished YouTube streams is downloaded in the background")
     live_minutes: int = setting(5, LIVE, "Update every (minutes)", "For live streams where Keep up is switched on", choices=(2, 5, 10, 15, 30))
     live_hours: int = setting(6, LIVE, "Stop after (hours)", "Keep up then switches off, also if the stream goes on", low=1, high=24)
-    chat_hints: bool = setting(True, TWITCH, "Use chat as a hint", "What viewers write helps to find moments, but never counts as proof. "
-                               "The chat is downloaded from Twitch in the background")
     youtube_captions: bool = setting(True, YOUTUBE, "Use captions", "Ready in seconds, without the graphics card. "
                                      "Whisper is used when a video has none")
 

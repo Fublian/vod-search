@@ -193,8 +193,9 @@ def test_stopping_the_program_keeps_the_job(data, fake):
 def test_channel_page(client, monkeypatch):
     asked = []
     monkeypatch.setattr(SITES["twitch"], "live_vod", lambda login: asked.append(login) or (True, "123"))
-    assert client.get("/v1/twitch/Some_Channel").json() == {"live": True, "id": "123"} and asked == ["some_channel"]
-    assert client.get("/v1/twitch/bad-name").status_code == 400
+    assert client.get("/v1/channels/twitch/Some_Channel").json() == {"live": True, "id": "123"} and asked == ["some_channel"]
+    assert client.get("/v1/channels/youtube/name").status_code == 400
+    assert client.get("/v1/channels/kick/bad.name").status_code == 400
 
 
 def test_only_live_streams_can_be_kept_up_with(client, conn, fake):
@@ -215,3 +216,15 @@ def test_says_when_the_last_moment_of_a_live_stream_was_said(client, conn, fake)
     assert client.get(URL).json()["said_at"] is None
     db.update_video(conn, db.find_video(conn, "twitch", "1")["id"], live=1, began_at=1_000_000)
     assert client.get(URL).json()["said_at"] == 1_001_500
+
+
+def test_library(client, conn, fake):
+    assert client.get("/v1/videos").json() == []
+    db.add_video(conn, "youtube", "1")
+    fake.go.set()
+    client.post("/v1/videos", json={"site": "twitch", "id": "2"})
+    wait_for(client, "ready", "/v1/videos/twitch/2")
+    videos = client.get("/v1/videos").json()
+    assert [v["id"] for v in videos] == ["2", "1"]
+    assert videos[0] == {"site": "twitch", "id": "2", "title": "Title 2", "channel": "Channel", "state": "ready", "live": False,
+                         "duration": 1500, "percent": 100}

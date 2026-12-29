@@ -3,8 +3,8 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 3 (YouTube) are built, plus live streams on Twitch and YouTube from Phase 4. The user tried YouTube videos and live Twitch: both work. Waiting for the user to try YouTube live, Keep up and the new look.
-Left: Kick (Phase 4), and test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
+**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams. Waiting for the user to try Kick (the test browser cannot play its video), YouTube chat and the list of videos.
+Left: test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
 
@@ -45,7 +45,8 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 
 **Panel look**
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
-- On pages without a video, the panel shows the Start tab and does not start the companion.
+- On pages without a video, the panel shows the Start tab and does not start the companion. The list of videos there is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
+- Time left comes from the companion (`Run.seconds_left`), and is shown only once the speed is known.
 - A setting for one site belongs in that site's section (`config.py`).
 
 **Transcription**
@@ -69,11 +70,19 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - A moment needs 3 different viewers within a minute. @names and bots are removed; viewer names are never stored.
 - It only adds passages for the AI to read, and a separate "Only in chat" list. Failures are shown as a note and nothing else.
 
+- YouTube: only the chat of finished streams, through yt-dlp. Messages at 0:00 are from the waiting room and are dropped. In one 12-hour stream the chat ran hours past the end of the video, so a chat that does not fit is rejected.
+- Kick chat is not supported.
+
+**Kick** (`sites/kick.py`)
+- The ID is `channel.uuid`, because a VOD's address needs both. The API only answers to a browser look-alike (yt-dlp with curl_cffi).
+- There is no audio-only version, so the smallest video is fetched piece by piece (`sites/hls.py`, shared with live Twitch), also for finished VODs.
+- The page has several `<video>` elements; the player is `video#video-player`. It is not known if `?t=` works, so after opening a VOD the panel also sets the time itself (`openAt`).
+
 **YouTube** (`sites/youtube.py`)
-- Captions first (json3, with word times): seconds, no graphics card. Whisper when there are none, or when the user asks for it under Settings > This video. Chat is not supported.
+- Captions first (json3, with word times): seconds, no graphics card. Whisper when there are none, or when the user asks for it under Settings > This video.
 - During an advertisement the player shows the ad's time, so the panel does not jump then and says so.
 
-**Live streams, both sites**
+**Live streams, all sites**
 - New parts are added when the user presses **Get the newest part**, or by **Keep up with the stream** (off by default). Keep up lives in memory only (`Jobs.following`) and stops when the stream ends, after 3 failures, after `live_hours`, or when the stream is no longer open in a browser tab: `background.ts` says every 30 s that it is. Never make it survive a restart.
 
 **Live YouTube** (`sites/youtube.py`)
@@ -82,8 +91,8 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - In streams over 12 hours `video.currentTime` has another zero point than `movie_player.getCurrentTime()`. Only the latter is the time since the start, and only scripts in the page's own world can ask it.
 - YouTube answers 401 for a moment after many requests. Wait and try again (`fetch`); do not download with more than 8 at a time.
 
-**Live Twitch**
-- A live stream is searched through its unfinished VOD, about 10 s behind. `Twitch.live_vod` asks whether the channel is live and has one; the panel says so when it does not.
+**Live Twitch and Kick**
+- A live stream is searched through its unfinished VOD, about 10 s behind. `live_vod` (`/v1/channels/<site>/<name>`) asks whether the channel is live and has one; the panel says so when it does not.
 - Only new pieces are fetched (`get_part`). They must be joined with the header that belongs to them.
 - The player on a channel page cannot go back, so a click opens the VOD at that time.
 

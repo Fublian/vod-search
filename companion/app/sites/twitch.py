@@ -1,12 +1,12 @@
 import re
 from datetime import datetime, timezone
-from urllib.parse import urljoin
 
 import httpx
 import yt_dlp
 from yt_dlp.extractor.twitch import TwitchBaseIE
 
-from .base import Metadata, Quiet, Site, SiteError, fetch_all, save_part
+from . import hls
+from .base import Metadata, Quiet, Site, SiteError
 
 VOD = re.compile(r"(?:https?://)?(?:www\.|m\.)?twitch\.tv/(?:videos|[^/?#]+/v(?:ideo)?)/(\d{1,20})(?:[/?#].*)?")
 
@@ -23,20 +23,6 @@ def muted_ranges(playlist: str) -> list:
                 ranges.append((at, end))
         at = end
     return [(round(a, 1), round(b, 1)) for a, b in ranges]
-
-
-def playlist_parts(playlist: str, address: str) -> list:
-    """(start, seconds, address, address of the header it needs or None) of every piece in the playlist."""
-    parts, at, length, header = [], 0.0, 0.0, None
-    for line in playlist.splitlines():
-        if line.startswith("#EXT-X-MAP:"):
-            header = urljoin(address, re.search(r'URI="([^"]+)"', line)[1])
-        elif line.startswith("#EXTINF:"):
-            length = float(re.match(r"#EXTINF:([\d.]+)", line)[1])
-        elif line and not line.startswith("#"):
-            parts.append((at, length, urljoin(address, line), header))
-            at += length
-    return parts
 
 
 LIVE_VOD = """query($login: String!) { user(login: $login) { stream { id }
@@ -70,15 +56,14 @@ class Twitch(Site):
 
     def get_metadata(self, video_id):
         info, playlist = self._extract(video_id, download=False)
-        parts = playlist_parts(playlist, info["url"]) if info.get("is_live") else []
+        parts = hls.playlist_parts(playlist, info["url"]) if info.get("is_live") else []
         published = info.get("timestamp")
         return Metadata(
             title=info.get("title") or video_id, channel=info.get("uploader") or "", duration=sum(p[1] for p in parts) or float(info["duration"]), live=bool(info.get("is_live")), parts=parts,
             published_at=datetime.fromtimestamp(published, timezone.utc).isoformat() if published else None,
             muted=muted_ranges(playlist))
 
-    def live_vod(self, login: str) -> tuple[bool, str | None]:
-        """Whether this channel is live, and the VOD that is being made of it, if the streamer keeps those."""
+    def live_vod(self, login):
         with yt_dlp.YoutubeDL({"quiet": True, "logger": Quiet()}) as ydl:
             headers = {"Client-ID": TwitchBaseIE(ydl)._CLIENT_ID}  # the public one that the website uses
         try:
@@ -92,14 +77,7 @@ class Twitch(Site):
         return bool(user.get("stream")), vod
 
     def get_part(self, meta, start, length, folder):
-        wanted = [p for p in meta.parts if p[0] + p[1] > start and p[0] < start + length]
-        wanted = [p for p in wanted if p[3] == wanted[0][3]]  # the rest needs another header: next time
-        if not wanted:
-            raise SiteError("Twitch does not have this part of the stream yet")
-        header = [wanted[0][3]] if wanted[0][3] else []
-        with httpx.Client(timeout=30) as client:
-            pieces = fetch_all(client, header + [p[2] for p in wanted])
-        return save_part(folder, pieces), wanted[0][0]
+        return hls.get_part(meta, start, length, folder)
 
     def get_audio(self, video_id, folder, progress):
         folder.mkdir(parents=True, exist_ok=True)

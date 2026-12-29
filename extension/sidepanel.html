@@ -7,6 +7,13 @@
   <script type="module" src="js/sidepanel.js"></script>
 </head>
 <body>
+  <!-- Logos: simple-icons 16.42.0 (CC0). They are trademarks of Twitch, YouTube and Kick. -->
+  <svg hidden>
+    <symbol id="logo-twitch" viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"/></symbol>
+    <symbol id="logo-youtube" viewBox="0 0 24 24"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></symbol>
+    <symbol id="logo-kick" viewBox="0 0 24 24"><path d="M1.333 0h8v5.333H12V2.667h2.667V0h8v8H20v2.667h-2.667v2.666H20V16h2.667v8h-8v-2.667H12v-2.666H9.333V24h-8Z"/></symbol>
+    <symbol id="bin" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
   <header>
     <div id="title">VOD Search</div>
     <p id="info"></p>
@@ -26,24 +33,33 @@
     <button role="tab" id="tab-settings" aria-controls="settings-view">Settings</button>
   </div>
 
-  <!-- Logos: simple-icons 16.42.0 (CC0). They are trademarks of Twitch and YouTube. -->
   <main id="home-view" role="tabpanel" aria-labelledby="tab-home" hidden>
     <h1 id="home-title"></h1>
     <p id="home-text" class="note"></p>
     <a class="site" href="https://www.twitch.tv/" target="_blank" rel="noreferrer">
-      <svg class="logo twitch" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"/></svg>
+      <svg class="logo twitch" aria-hidden="true"><use href="#logo-twitch"/></svg>
       <span><b>Twitch</b><small>VODs, and live channels that keep VODs</small></span>
     </a>
     <a class="site" href="https://www.youtube.com/" target="_blank" rel="noreferrer">
-      <svg class="logo youtube" viewBox="0 0 24 24" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+      <svg class="logo youtube" aria-hidden="true"><use href="#logo-youtube"/></svg>
       <span><b>YouTube</b><small>Videos and live streams</small></span>
     </a>
-    <h2>How it works</h2>
-    <ol class="note">
-      <li>Open a video. This panel follows the tab you are looking at.</li>
-      <li>Press Transcribe and wait for the first part.</li>
-      <li>Search for a subject and click a result to jump there.</li>
-    </ol>
+    <a class="site" href="https://kick.com/" target="_blank" rel="noreferrer">
+      <svg class="logo kick" aria-hidden="true"><use href="#logo-kick"/></svg>
+      <span><b>Kick</b><small>VODs, and live channels that keep VODs</small></span>
+    </a>
+    <div id="library" hidden>
+      <h2>Your videos</h2>
+      <div id="library-list"></div>
+    </div>
+    <div id="how">
+      <h2>How it works</h2>
+      <ol class="note">
+        <li>Open a video. This panel follows the tab you are looking at.</li>
+        <li>Press Transcribe and wait for the first part.</li>
+        <li>Search for a subject and click a result to jump there.</li>
+      </ol>
+    </div>
   </main>
 
   <main id="search-view" role="tabpanel" aria-labelledby="tab-search">

@@ -163,3 +163,25 @@ def test_stop_button_also_stops_keeping_up(jobs, work, conn):
     wait(lambda: jobs.active)
     jobs.cancel(conn, *KEY)
     wait(lambda: not jobs.busy)
+
+
+def test_time_left(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(jobs_module.time, "monotonic", lambda: clock[0])
+    run = jobs_module.Run(KEY)
+
+    def at(seconds, state, fraction):
+        clock[0] = seconds
+        run.note(state, fraction)
+        return run.seconds_left()
+    assert at(0, "downloading", 0) is None
+    assert at(5, "downloading", 0.5) == 5
+    assert at(10, "transcribing", 0.2) is None  # another state, another speed
+    assert at(30, "transcribing", 0.3) == 140   # with loading the model
+    assert at(30, "transcribing", 0.3) == 140
+    assert at(35, "transcribing", 0.4) == 30    # without
+    clock[0] = 45
+    assert run.seconds_left() == 20             # it counts down between two parts
+    assert at(45, "transcribing", 0.6) == 20
+    clock[0] = 99
+    assert run.seconds_left() == 0

@@ -175,6 +175,12 @@ class YouTube(Site):
             whole += 1
         return save_part(folder, pieces[:whole]), begins
 
+    def chat_command(self, video_id, target):
+        """Only of streams that are over: the chat of a live stream would run until it ends. Other videos have none."""
+        return ["--ignore-config", "--quiet", "--no-playlist", "--skip-download", "--match-filters", "live_status=was_live",
+                "--write-subs", "--sub-langs", "live_chat", "--output", str(target).replace("%", "%%"),
+                f"https://www.youtube.com/watch?v={video_id}"]
+
     def get_transcript(self, meta, language):
         """Captions the maker wrote are best. Automatic ones only in the language that is spoken: the rest are translations."""
         info = meta.captions or {}
