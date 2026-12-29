@@ -12,7 +12,10 @@
   --busy: light-dark(#b25a00, #ffb35c);
   --hover: light-dark(#0000000d, #ffffff12);
   --quick: .14s ease-out;
+  --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%2377728a' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --cross-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%23ecebf0' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
 }
+@media (prefers-color-scheme: light) { :root { --cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%239a95a8' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); --cross-on: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%231d1b22' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); } }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; display: flex; flex-direction: column; font: 14px/1.45 system-ui, sans-serif; color: var(--text); background: var(--back); }
@@ -33,9 +36,8 @@ input, select { border: 1px solid var(--line); background: var(--back); padding:
 input:hover, select:hover { border-color: color-mix(in srgb, var(--line), var(--text) 25%); }
 input:not([type=checkbox], [type=radio]):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent), transparent 75%); }
 /* The cross that empties a search field: faint, and clear once the pointer is on it. */
-input[type=search]::-webkit-search-cancel-button { appearance: none; width: 20px; height: 20px; margin: 0 -2px 0 4px; border-radius: 50%; cursor: pointer; opacity: .45; transition: opacity var(--quick), background-color var(--quick);
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6.5 6.5l7 7m0-7l-7 7' stroke='%238f8a9c' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
-input[type=search]::-webkit-search-cancel-button:hover { opacity: 1; background-color: color-mix(in srgb, var(--bad), transparent 72%); }
+input[type=search]::-webkit-search-cancel-button { appearance: none; width: 20px; height: 20px; margin: 0 -2px 0 4px; border-radius: 6px; cursor: pointer; background: var(--cross); transition: background-color var(--quick); }
+input[type=search]::-webkit-search-cancel-button:hover { background: var(--cross-on) var(--line); }
 
 header { position: relative; padding: 12px 14px; }
 header p { margin: 4px 0; }

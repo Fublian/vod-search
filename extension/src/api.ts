@@ -155,7 +155,12 @@ export const installLocalAI = () => call<AI>("POST", "/v1/ai/local");
 export const removeLocalAI = () => call<AI>("DELETE", "/v1/ai/local");
 export const getModels = (id: string) => call<string[]>("GET", `/v1/ai/${id}/models`);
 export const testAI = (id: string) => call<unknown>("POST", `/v1/ai/${id}/test`);
-export const peekStatus = () => peek<Status>("/v1/status");
+export async function peekStatus(): Promise<Status | null> {
+  const status = await peek<Status>("/v1/status");
+  // Just after an update, the old companion may still answer until the launcher has replaced it.
+  if (status && !Array.isArray(status.active)) throw new Error("The background program is being updated");
+  return status;
+}
 export const peekVideo = (key: VideoKey) => peek<Video>(path(key));
 export const stopCompanion = () => call<unknown>("POST", "/v1/stop");
 export const getSettings = () => call<Setting[]>("GET", "/v1/settings");

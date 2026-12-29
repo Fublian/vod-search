@@ -573,7 +573,12 @@ async function followPlayer() {
 let watching = new Set<string>();
 
 async function showStatus() {
-  status = await api.peekStatus();
+  try {
+    status = await api.peekStatus();
+  } catch (e) {
+    $("gpu-text").textContent = message(e);
+    return; // asked again soon
+  }
   const busy = status?.gpu_in_use === true;
   $("gpu").className = busy ? "busy" : "";
   $("gpu-text").textContent = describe(status);
