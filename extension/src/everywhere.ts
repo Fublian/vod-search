@@ -1,6 +1,6 @@
 /** Search all: one subject in all transcribed videos, or only those of some channels and dates. */
 import * as api from "./api.js";
-import type { Found, FoundAll, Item, VideoKey } from "./api.js";
+import type { Channels, Found, FoundAll, Item, VideoKey } from "./api.js";
 import { card } from "./card.js";
 import { $, element, message, picture } from "./dom.js";
 import { onLibrary } from "./library.js";
@@ -18,33 +18,49 @@ const chosen = new Map<string, { site: string; channel: string }>(); // none mea
 const since = $<HTMLInputElement>("all-since"), until = $<HTMLInputElement>("all-until");
 let known = "";
 
-onLibrary((items: Item[]) => {
+let items: Item[] = [], waiting = false;
+onLibrary((all: Item[]) => {
+  items = all;
+  void showSearchable();
+});
+
+/** The channels with something to search in, and faded those that are switched on but have nothing yet. */
+export async function showSearchable() {
   const all = new Map<string, { site: string; channel: string }>();
   for (const { site, channel, percent } of items) if (channel && percent) all.set(`${site}/${channel}`, { site, channel });
-  const names = [...all].sort(([, a], [, b]) => a.channel.localeCompare(b.channel));
   for (const name of chosen.keys()) if (!all.has(name)) chosen.delete(name);
-  const now = names.map(([name]) => name).join("\n");
+  const followed = ((await chrome.storage.local.get("channels")).channels as Channels | undefined)?.channels ?? [];
+  const has = new Set([...all.keys()].map((name) => name.toLowerCase()));
+  const later = followed.filter((c) => c.auto && !has.has(`${c.site}/${c.name}`.toLowerCase())).map((c) => ({ site: c.site, channel: c.name }));
+  waiting = later.length > 0;
+  const byName = (a: { channel: string }, b: { channel: string }) => a.channel.localeCompare(b.channel);
+  const names = [...[...all.values()].sort(byName), ...later.sort(byName)];
+  const now = JSON.stringify([names, all.size]);
   if (now !== known) {
     known = now;
-    $("all-channels").replaceChildren(...names.map(([name, c]) => {
-      const label = element("label"), box = element("input");
+    $("all-channels").replaceChildren(...names.map((c, i) => {
+      const name = `${c.site}/${c.channel}`, label = element("label"), box = element("input");
       box.type = "checkbox";
+      box.disabled = i >= all.size;
       box.checked = chosen.has(name);
       box.onchange = () => {
         if (box.checked) chosen.set(name, c); else chosen.delete(name);
         changed();
       };
-      label.title = c.channel;
+      label.title = box.disabled ? `${c.channel}: nothing transcribed yet` : c.channel;
       label.append(box, picture(`logo-${c.site}`, `logo ${c.site}`), element("span", "", c.channel));
       return label;
     }));
   }
-  describe();
-});
+  describe(all.size > 0);
+}
 
-function describe() {
-  $("all-where").textContent = !known ? "You can search here as soon as a video has been transcribed."
-    : chosen.size ? `Only ${chosen.size === 1 ? "this channel" : `these ${chosen.size} channels`}.` : "All channels. Click names to search only those.";
+let any = false;
+function describe(something = any) {
+  any = something;
+  $("all-where").textContent = (!any ? "You can search here as soon as a video has been transcribed."
+    : chosen.size ? `Only ${chosen.size === 1 ? "this channel" : `these ${chosen.size} channels`}.` : "All channels. Click names to search only those.")
+    + (waiting ? " Faded ones are switched on, but nothing is transcribed yet." : "");
 }
 
 /** Midnight at the start of the day in this field, in this time zone. */
@@ -93,9 +109,10 @@ function show(found: FoundAll | null, problem = "") {
   $("all-outcome").textContent = !found ? problem
     : !found.searched ? "There are no transcribed videos of these channels and dates."
     : videos.length ? `Found in ${videos.length} of ${many(found.searched, "video")}` : `No match in ${found.searched === 1 ? "this 1 video" : `these ${found.searched} videos`}`;
-  $("all-coverage").textContent = !found?.searched && !found?.undated ? "" : [
+  $("all-coverage").textContent = !found ? "" : [
     found.searched ? "Searched what was said, by words." : "",
-    found.unfinished ? `${many(found.unfinished, "video")} ${found.unfinished === 1 ? "is" : "are"} not completely transcribed.` : "",
+    found.unfinished ? `${many(found.unfinished, "video")} ${found.unfinished === 1 ? "is" : "are"} still live or not completely transcribed, so only the part so far was searched.` : "",
+    found.waiting ? `${many(found.waiting, "more video")} of these channels and dates ${found.waiting === 1 ? "is" : "are"} not transcribed yet.` : "",
     found.undated ? `${many(found.undated, "video")} without a known date ${found.undated === 1 ? "was" : "were"} left out.` : "",
   ].filter(Boolean).join(" ");
   $("all-results").replaceChildren();

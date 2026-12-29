@@ -14,7 +14,7 @@ from test_jobs import FakeTranscriber, jobs, wait, work  # noqa: F401
 def away(monkeypatch):
     """Call with False when the user comes back."""
     now = {"away": True}
-    monkeypatch.setattr(presence, "may_use_card", lambda settings: now["away"])
+    monkeypatch.setattr(presence, "may_use_card", lambda settings, sync=False: sync or now["away"])
     return lambda value: now.update(away=value)
 
 
@@ -98,7 +98,7 @@ def test_a_problem_is_shown_and_tried_again(channel, idle, conn):
 
 def later(jobs, conn, *ids):  # noqa: F811
     for i in ids:
-        jobs.add_later(conn, "twitch", Recent(i, f"Title {i}", time.time(), 5000), "Name")
+        jobs.add_later(conn, "twitch", Recent(i, f"Title {i}", 1000 - int(i), 5000), "Name")
 
 
 def test_waits_until_the_user_is_away(jobs, work, conn, away):  # noqa: F811
@@ -172,6 +172,40 @@ def test_away(monkeypatch, idle_minutes, full_screen, when, expected):
     monkeypatch.setattr(presence, "full_screen", lambda: full_screen)
     config.save("auto_when", when)
     assert presence.may_use_card(config.load()) is expected
+
+
+def test_sync_now_pauses_for_a_game(monkeypatch):
+    monkeypatch.setattr(presence, "idle_seconds", lambda: 0)
+    for full_screen in (True, False):
+        monkeypatch.setattr(presence, "full_screen", lambda: full_screen)
+        assert presence.may_use_card(config.load(), True) is not full_screen
+
+
+def test_sync_now_until_everything_is_done(jobs, work, conn, away):  # noqa: F811
+    away(False)
+    jobs.add_later(conn, "twitch", Recent("1", "Old", 100, 5000), "Name")
+    jobs.add_later(conn, "twitch", Recent("2", "New", 200, 5000), "Name")
+    jobs.sync_now(True)
+    jobs.looking = False
+    wait(lambda: work.started == ["2"])  # the newest first
+    told = auto.describe(conn, jobs)
+    assert told["syncing"] and told["current"]["id"] == "2" and [v["id"] for v in told["videos"]] == ["1"] and told["left"] == 10000
+    work.go.set()
+    wait(lambda: not jobs.active and not jobs.later)
+    assert work.started == ["2", "1"] and not jobs.sync
+    later(jobs, conn, "3")
+    time.sleep(0.1)
+    assert jobs.later == [("twitch", "3")]  # waits for the user to be away again
+
+
+def test_stop_syncing(jobs, work, conn, away):  # noqa: F811
+    away(False)
+    later(jobs, conn, "1")
+    jobs.sync_now(True)
+    wait(lambda: work.started and jobs.transcribers)
+    jobs.sync_now(False)
+    wait(lambda: not jobs.active)
+    assert jobs.later == [("twitch", "1")] and not jobs.transcribers
 
 
 def test_windows_answers():

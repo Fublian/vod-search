@@ -86,6 +86,7 @@
         <label>From <input id="all-since" type="date"></label>
         <label>To <input id="all-until" type="date"></label>
       </div>
+      <p id="all-label">Channels with transcribed videos</p>
       <div id="all-channels" role="group" aria-label="Only these channels"></div>
       <p id="all-where" class="note"></p>
       <p id="all-outcome" role="status"></p>
@@ -96,6 +97,12 @@
 
     <div id="part-channels" hidden>
       <p id="channels-note" class="note"></p>
+      <section id="sync" role="status">
+        <div id="sync-top"><b id="sync-title"></b><button id="sync-button" class="primary">Sync now</button></div>
+        <p id="sync-text" class="note"></p>
+        <details id="sync-waiting" hidden><summary></summary><div id="sync-list"></div></details>
+        <progress id="sync-progress" max="100" aria-label="Progress of this video" hidden></progress>
+      </section>
       <details id="channels-add" class="box">
         <summary>Add channels</summary>
         <h2>Those you follow</h2>
@@ -117,7 +124,6 @@
       <p id="channels-message" class="note" role="status"></p>
       <div id="channels" hidden>
         <input id="channels-filter" class="wide" type="search" maxlength="100" placeholder="Filter channels" aria-label="Filter channels">
-        <p id="channels-state" class="note"></p>
         <div id="channels-list"></div>
       </div>
     </div>

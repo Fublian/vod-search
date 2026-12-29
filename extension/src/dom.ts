@@ -27,4 +27,11 @@ export function clock(seconds: number): string {
   return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 }
 
+/** From how fast it went so far. It gets a new number about once a second, so steps of 5 are calmer to look at. */
+export function timeLeft(left: number | null | undefined): string {
+  if (left === undefined || left === null) return "";
+  if (left < 3) return ", almost done";
+  return left <= 55 ? `, about ${Math.ceil(left / 5) * 5} s left` : `, about ${Math.round(left / 60)} min left`;
+}
+
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e));

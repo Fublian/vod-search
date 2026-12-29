@@ -1,8 +1,9 @@
 /** Channels: those the user follows or added. New videos of the selected ones are transcribed automatically. */
 import * as api from "./api.js";
 import type { Channel, Channels } from "./api.js";
-import { $, element, message, picture } from "./dom.js";
+import { $, element, message, picture, timeLeft } from "./dom.js";
 import { readFollows } from "./follows.js";
+import { openVideo } from "./sites.js";
 
 const SITE_NAMES: Record<string, string> = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
 const list = $("channels-list");
@@ -14,15 +15,20 @@ let shown = "";
 export async function showChannels() {
   order = [];
   const known = (await chrome.storage.local.get("channels")).channels as Channels | undefined;
-  draw(known ?? null);
+  draw(known ? asleep(known) : null);
   $<HTMLDetailsElement>("channels-add").open = !known?.channels.length; // the list is what you come for
   await updateChannels();
 }
 
 export async function updateChannels() {
   const next = await api.peekChannels();
-  if (next && Array.isArray(next.channels)) await keep(next);
+  if (next && Array.isArray(next.channels)) return keep(next);
+  const known = (await chrome.storage.local.get("channels")).channels as Channels | undefined;
+  if (!next && known) draw(asleep(known));
 }
+
+/** What is known, when the companion is not running. */
+const asleep = (known: Channels): Channels => ({ ...known, current: null, syncing: false, looking: false, full_screen: false, busy: false });
 
 async function keep(next: Channels) {
   await chrome.storage.local.set({ channels: next, auto: next.channels.some((c) => c.auto) });
@@ -31,12 +37,11 @@ async function keep(next: Channels) {
 
 function draw(next: Channels | null) {
   const all = next?.channels ?? [];
-  $("channels-note").textContent = "New videos of the channels you switch on are transcribed by themselves, "
-    + (next?.when_away === false ? "at any time" : `while you have been away from the PC for ${next?.away_minutes ?? 10} minutes`) + ". You can change this under Settings.";
+  $("channels-note").textContent = "New videos of the channels you switch on are transcribed automatically"
+    + (next?.when_away === false ? "." : `, while you are away: when nobody has used the mouse or keyboard for ${next?.away_minutes ?? 10} minutes and nothing is full-screen.`)
+    + " You can change this under Settings.";
   $("channels").hidden = !all.length;
-  const on = all.filter((c) => c.auto).length;
-  $("channels-state").textContent = !on ? "None is switched on yet."
-    : `${on} channel${on === 1 ? "" : "s"} switched on.${next!.waiting ? ` ${next!.waiting} video${next!.waiting === 1 ? "" : "s"} waiting${next!.when_away ? " until you are away" : ""}.` : ""}`;
+  drawSync(next, all.filter((c) => c.auto));
   const as = JSON.stringify([all.map((c) => ({ ...c, checked_at: c.checked_at && Math.floor((Date.now() / 1000 - c.checked_at) / 60) })), order.length]);
   if (as === shown) return;
   shown = as;
@@ -50,13 +55,73 @@ function draw(next: Channels | null) {
   filter();
 }
 
+const videos = (n: number) => `${n} video${n === 1 ? "" : "s"}`;
+
+/** Roughly. Measured: 5 hours of video take about 4 minutes, with the download. */
+function work(seconds: number): string {
+  const minutes = Math.max(1, Math.round(seconds / 75 / 60));
+  return minutes < 60 ? `about ${minutes} min` : `about ${Math.floor(minutes / 60)} h ${minutes % 60 ? `${minutes % 60} min` : ""}`.trim();
+}
+
+/** What is going on, in words. */
+function situation(now: Channels, on: Channel[]): [title: string, text: string] {
+  const { current, waiting } = now;
+  const all = `${videos(waiting)} waiting`, inTotal = `This takes ${work(now.left)} in total.`;
+  if (current) {
+    const doing = current.state === "downloading" ? "Downloading" : "Transcribing";
+    return [current.title ?? "", `${doing}: ${current.channel ?? ""}, ${current.percent}%${timeLeft(current.left)}. ${waiting ? `Then ${waiting} more video${waiting === 1 ? "" : "s"}, ${work(now.left)} in total.` : "This is the last one."}`];
+  }
+  if (now.full_screen) return ["Paused", `Something is full-screen, maybe a game, so the graphics card is left alone. It goes on after that. ${all}.`];
+  if (waiting && now.busy) return [all, "The video you asked for goes first."];
+  if (waiting && now.syncing) return ["Starting...", `${all}. ${inTotal}`];
+  if (now.looking && (now.syncing || on.some((c) => !c.checked_at))) return ["Looking for new videos...", `On ${on.length === 1 ? "1 channel" : `${on.length} channels`}.`];
+  if (waiting) return [all, `${now.when_away ? "They start by themselves when you are away. Press Sync now to start right away." : "They start in a moment."} ${inTotal}`];
+  if (!on.length) return ["No channel is switched on", "Switch on the channels you want in the list below."];
+  const looked = Math.min(...on.map((c) => c.checked_at ?? 0));
+  return ["Everything is up to date", `${on.length} channel${on.length === 1 ? " is" : "s are"} switched on.${looked ? ` Looked for new videos ${ago(looked)}.` : ""}`];
+}
+
+let listed = "";
+function drawSync(next: Channels | null, on: Channel[]) {
+  $("sync").hidden = !next?.channels.length;
+  if (!next) return;
+  const [title, text] = situation(next, on);
+  $("sync-title").textContent = $("sync-title").title = title;
+  $("sync-text").textContent = text;
+  const button = $<HTMLButtonElement>("sync-button");
+  button.textContent = next.syncing ? "Stop" : "Sync now";
+  button.className = next.syncing ? "" : "primary";
+  if (!changing) button.disabled = !on.length && !next.syncing;
+  button.onclick = () => void change(button, () => api.sync(!next.syncing));
+  const bar = $<HTMLProgressElement>("sync-progress");
+  bar.hidden = !next.current && !(next.syncing && !next.full_screen);
+  if (next.current) bar.value = next.current.percent;
+  else bar.removeAttribute("value");
+  const waiting = next.videos ?? [], now = JSON.stringify(waiting);
+  $("sync-waiting").hidden = !waiting.length;
+  $("sync-waiting").querySelector("summary")!.textContent = `Show the videos that wait (${next.waiting})`;
+  if (now === listed) return;
+  listed = now;
+  $("sync-list").replaceChildren(...waiting.map((v) => {
+    const open = element("button", "open");
+    open.append(element("b", "", v.title ?? v.id), element("small", "", v.channel ?? ""));
+    open.title = "Open this video";
+    open.onclick = () => void openVideo(v);
+    return open;
+  }));
+}
+
+function ago(time: number): string {
+  const minutes = Math.floor((Date.now() / 1000 - time) / 60);
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+}
+
 function about(c: Channel): string {
   if (!c.auto) return SITE_NAMES[c.site] ?? c.site;
   if (c.error) return c.error;
   if (c.waiting) return `${c.waiting} new video${c.waiting === 1 ? "" : "s"} to transcribe`;
   if (!c.checked_at) return "Looking for new videos...";
-  const minutes = Math.floor((Date.now() / 1000 - c.checked_at) / 60);
-  return `No new videos, looked ${minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`}`;
+  return `Up to date, looked ${ago(c.checked_at)}`;
 }
 
 function row(c: Channel): HTMLElement {
@@ -85,9 +150,11 @@ const say = (text: string, bad = false) => {
   $("channels-message").className = bad ? "note error" : "note";
 };
 
+let changing = false;
+
 /** Does it with the button switched off. */
 async function change(button: HTMLButtonElement | HTMLInputElement, work: () => Promise<Channels | null>): Promise<boolean> {
-  button.disabled = true;
+  button.disabled = changing = true;
   say("");
   try {
     const next = await work();
@@ -97,7 +164,7 @@ async function change(button: HTMLButtonElement | HTMLInputElement, work: () => 
     say(message(e), true);
     return false;
   } finally {
-    button.disabled = false;
+    button.disabled = changing = false;
   }
 }
 

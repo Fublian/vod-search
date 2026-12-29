@@ -95,6 +95,9 @@ class Jobs:
         self.ai_searches = 0     # that use or wait for the graphics card
         self.queue = []          # (site, id), the first one is next
         self.later = []          # (site, id) of videos that were added automatically
+        self.published = {}      # of those: (site, id): Unix time
+        self.sync = False        # do them now, also when the user is not away. Only until they are done
+        self.looking = False     # for new videos (auto.py)
         self.needs_card = set()  # of those, the ones without captions
         self.active = {}         # (site, id): Run
         self.following = {}      # (site, id): Following
@@ -108,9 +111,13 @@ class Jobs:
     def start(self):
         """Also continues what was unfinished when the companion last stopped."""
         conn = self._connect()
-        for row in conn.execute("SELECT site, site_id, auto FROM videos "
+        for row in conn.execute("SELECT site, site_id, auto, published_at FROM videos "
                                 "WHERE state IN ('queued', 'downloading', 'transcribing') ORDER BY id"):
-            (self.later if row["auto"] else self.queue).append((row["site"], row["site_id"]))
+            key = (row["site"], row["site_id"])
+            (self.later if row["auto"] else self.queue).append(key)
+            if row["auto"] and row["published_at"]:
+                self.published[key] = datetime.fromisoformat(row["published_at"]).timestamp()
+        self._newest_first()
         conn.close()
         for thread in self.threads:
             thread.start()
@@ -122,7 +129,7 @@ class Jobs:
             time.sleep(1)
             with self.changed:
                 runs = [r for r in self.active.values() if r.auto and r.transcriber and not r.yielding]
-                if runs and not presence.may_use_card(config.load()):
+                if runs and not presence.may_use_card(config.load(), self.sync):
                     for run in runs:
                         run.yielding = True
                         self._free(run)
@@ -183,6 +190,8 @@ class Jobs:
             db.update_video(conn, db.add_video(conn, *key), auto=1, title=found.title, channel=channel,
                             duration_s=found.duration, published_at=published)
             self.later.append(key)
+            self.published[key] = found.published
+            self._newest_first()
             self.changed.notify_all()
 
     def forget_later(self, conn, keys):
@@ -194,6 +203,24 @@ class Jobs:
                     self.later.remove(key)
                     db.remove_video(conn, video["id"])
 
+    def _newest_first(self):
+        self.later.sort(key=lambda k: -self.published.get(k, 0))
+
+    def sync_now(self, on):
+        with self.changed:
+            self.sync = on
+            self.looking = self.looking or on
+            self.changed.notify_all()
+
+    @property
+    def syncing(self):
+        return self.sync and bool(self.later or self.looking or any(r.auto for r in list(self.active.values())))
+
+    def settle(self):
+        """Sync now ends when everything is done, so what comes later waits for the user to be away again."""
+        with self.changed:
+            self.sync = self.syncing
+
     def _make_room(self):
         for run in self.active.values():
             if run.auto and not run.stopping:
@@ -204,7 +231,7 @@ class Jobs:
         if not self.later or self.queue or self.active or self.closing:
             return None
         settings = config.load()
-        if presence.may_use_card(settings):
+        if presence.may_use_card(settings, self.sync):
             return self.later[0]
         return next((k for k in self.later if k[0] == "youtube" and settings.youtube_captions and k not in self.needs_card), None)
 
@@ -281,7 +308,7 @@ class Jobs:
         with self.changed:
             if run.stopping or self.closing:
                 raise Cancelled
-            if run.auto and not presence.may_use_card(settings):
+            if run.auto and not presence.may_use_card(settings, self.sync):
                 self.needs_card.add(run.key)
                 run.yielding = True
                 raise Cancelled
@@ -384,6 +411,7 @@ class Jobs:
                     self.idle.pop().close()
                 if not self.active:
                     log.info("The graphics card is free")
+            self.sync = self.syncing
             self.changed.notify_all()
         if busy:
             time.sleep(5)

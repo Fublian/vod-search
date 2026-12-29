@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work. New: search in all videos (channels, dates), channels that are transcribed automatically, Kick chat, copying a link. Waiting for the user to try importing the channels they follow: it was only tested on stand-in pages, because it needs a login.
+**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work. New: search in all videos (channels, dates), channels that are transcribed automatically, Kick chat, copying a link. Importing followed channels worked for the user on Twitch (341 channels); YouTube and Kick are not confirmed yet.
 Left: test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -92,6 +92,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - No channel is selected until the user does it. Importing only adds names.
 - Followed channels are read from the site's own page in the user's browser. Never read cookies or login tokens.
 - Automatic videos wait in `Jobs.later`, make room for everything the user asks for, and by default use the graphics card only when the user is away (no input for 10 minutes, nothing full-screen). `_watch_user` frees it within about a second; keep it that way, the user games on this PC. Captions need no graphics card, so those are read at any time.
+- **Sync now** (`Jobs.sync`) does what waits without waiting for the user to be away, newest first, until it is done. It still pauses for anything full-screen, and does not survive a restart. The Channels part shows what is going on (`auto.describe`, `situation` in `channels.ts`).
 - `auto_seen` keeps a deleted video from coming back. A failure leaves no trace in the list and is tried 5 times.
 - `background.ts` starts the companion every 30 minutes to look, unless the user closed it. It stops after 3 minutes if there is nothing to do.
 - No notifications for automatic videos.

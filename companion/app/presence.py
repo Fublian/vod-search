@@ -25,8 +25,8 @@ def full_screen() -> bool:
     return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value in FULL_SCREEN
 
 
-def may_use_card(settings) -> bool:
-    """For work that nobody is waiting for."""
+def may_use_card(settings, now=False) -> bool:
+    """For work that nobody is waiting for. now: the user pressed Sync now. Even then not next to a full-screen game."""
     if settings.auto_when == config.ANY_TIME:
         return True
-    return idle_seconds() >= settings.auto_away_minutes * 60 and not full_screen()
+    return (now or idle_seconds() >= settings.auto_away_minutes * 60) and not full_screen()

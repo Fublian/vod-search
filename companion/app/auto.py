@@ -3,7 +3,7 @@ import logging
 import threading
 import time
 
-from . import config, db
+from . import config, db, presence
 from .sites import SITES
 from .sites.base import SiteError
 
@@ -19,7 +19,6 @@ class Auto:
         self.jobs = jobs
         self.wake = threading.Event()
         self.closing = False
-        self.busy = False
         self.thread = threading.Thread(target=self._run, daemon=True)
 
     def close(self):
@@ -28,13 +27,14 @@ class Auto:
 
     def _run(self):
         while not self.closing:
-            self.busy = True
+            self.jobs.looking = True
             try:
                 self.check()
             except Exception:
                 log.exception("Could not look for new videos")
-            finally:
-                self.busy = False
+            if not self.wake.is_set():  # otherwise it looks again right away
+                self.jobs.looking = False
+                self.jobs.settle()
             self.wake.wait(60)
             self.wake.clear()
 
@@ -79,6 +79,33 @@ class Auto:
                 self.jobs.add_later(conn, site, v, name)
 
 
+def sync(conn, jobs, looking, on):
+    """Looks for new videos and transcribes everything that waits, now. Off: what is left waits until the user is away."""
+    with conn:
+        if on:
+            conn.execute("UPDATE channels SET checked_at=0 WHERE auto=1")
+    jobs.sync_now(on)
+    if on:
+        looking.wake.set()
+
+
+def _progress(conn, jobs) -> tuple[dict | None, list, float]:
+    """The video that is being done, those that wait, and how many seconds of video that is together."""
+    current, waiting, left = None, [], 0
+    runs = [(k, r) for k, r in list(jobs.active.items()) if r.auto]
+    for key, run in [*runs, *((k, None) for k in list(jobs.later))]:
+        video = db.find_video(conn, *key)
+        if not video:
+            continue
+        about = {"site": key[0], "id": key[1], "title": video["title"], "channel": video["channel"]}
+        left += max(0, (video["duration_s"] or 0) - db.transcribed_until(conn, video["id"]))
+        if run and not current:
+            current = {**about, "state": video["state"], "percent": round(100 * run.fraction), "left": run.seconds_left()}
+        elif not run:
+            waiting.append(about)
+    return current, waiting, left
+
+
 def describe(conn, jobs) -> dict:
     """Everything the panel shows about channels."""
     settings = config.load()
@@ -87,8 +114,11 @@ def describe(conn, jobs) -> dict:
         row = conn.execute("SELECT login FROM auto_seen WHERE site=? AND site_id=?", (site, site_id)).fetchone()
         if row:
             waiting[(site, row["login"])] = waiting.get((site, row["login"]), 0) + 1
+    current, videos, left = _progress(conn, jobs)
+    blocked = jobs.syncing and bool(jobs.later) and not presence.may_use_card(settings, True)
     return {"when_away": settings.auto_when == config.AWAY, "away_minutes": settings.auto_away_minutes, "days": settings.auto_days,
-            "waiting": len(jobs.later),
+            "waiting": len(videos), "videos": videos[:50], "left": round(left), "current": current, "syncing": jobs.syncing,
+            "looking": jobs.looking, "full_screen": blocked, "busy": bool(jobs.queue) or any(not r.auto for r in list(jobs.active.values())),
             "channels": [{"site": c["site"], "login": c["login"], "name": c["name"], "auto": bool(c["auto"]), "error": c["error"],
                           "checked_at": c["checked_at"] or None, "waiting": waiting.get((c["site"], c["login"]), 0)}
                          for c in conn.execute("SELECT * FROM channels ORDER BY name COLLATE NOCASE")]}

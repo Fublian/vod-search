@@ -253,7 +253,7 @@ def test_channels(client, monkeypatch):
 def test_a_waiting_video_is_not_in_the_list_and_can_be_deleted(client, conn, monkeypatch):
     from app import presence
     from app.sites.base import Recent
-    monkeypatch.setattr(presence, "may_use_card", lambda settings: False)
+    monkeypatch.setattr(presence, "may_use_card", lambda settings, sync=False: False)
     monkeypatch.setattr(SITES["twitch"], "recent", lambda login: ("Lirik", [Recent("77", "New", time.time() - 60, 5000)]))
     client.post("/v1/channels", json={"site": "twitch", "login": "lirik"})
     client.put("/v1/channels", json={"site": "twitch", "login": "lirik", "on": True})
@@ -263,6 +263,8 @@ def test_a_waiting_video_is_not_in_the_list_and_can_be_deleted(client, conn, mon
         time.sleep(0.01)
     assert v["state"] == "waiting" and v["auto"] and client.get("/v1/videos").json() == []
     assert client.get("/v1/channels").json()["waiting"] == 1
+    assert client.put("/v1/sync", json={"on": True}).json()["syncing"]
+    assert not client.put("/v1/sync", json={"on": False}).json()["syncing"]
     assert client.delete("/v1/videos/twitch/77").json()["state"] == "not_indexed"
     client.put("/v1/channels", json={"site": "twitch", "login": "lirik", "on": True})  # looks again
     time.sleep(0.2)

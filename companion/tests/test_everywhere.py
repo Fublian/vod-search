@@ -51,6 +51,13 @@ def test_channels_and_dates(library):
     assert ids(find(library, since=day(10))) == ["4", "2"]
 
 
+def test_says_what_is_not_transcribed_yet(library):
+    video_id = db.add_video(library, "twitch", "8")
+    db.update_video(library, video_id, channel="Ann", published_at=datetime.fromtimestamp(day(20), timezone.utc).isoformat())
+    assert find(library)["waiting"] == 1 and find(library, since=day(21))["waiting"] == 0
+    assert find(library, chosen=[("twitch", "Bob")])["waiting"] == 0
+
+
 def test_words_must_be_in_the_same_video(library):
     assert ids(find(library, "patch chess")) == []
 

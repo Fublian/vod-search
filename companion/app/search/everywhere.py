@@ -19,30 +19,33 @@ def published(video) -> float | None:
         return None
 
 
-def choose(conn, channels, since, until) -> tuple[list, int]:
-    """The videos to search, and how many have no date, so they were left out.
+def choose(conn, channels, since, until) -> tuple[list, int, int]:
+    """The videos to search, how many have no date and were left out, and how many have no transcript yet.
 
     channels: (site, name) pairs, none means all. since and until: Unix times or None."""
-    wanted, chosen, undated = set(channels), [], 0
-    for video in conn.execute("SELECT * FROM videos v WHERE EXISTS (SELECT 1 FROM windows WHERE video_id=v.id)"):
+    wanted, chosen, undated, waiting = set(channels), [], 0, 0
+    for video in conn.execute("SELECT *, EXISTS (SELECT 1 FROM windows WHERE video_id=v.id) AS has_text FROM videos v"):
         if wanted and (video["site"], video["channel"]) not in wanted:
             continue
         at = published(video)
         if since is not None or until is not None:
             if at is None:
-                undated += 1
+                undated += video["has_text"]
                 continue
             if since is not None and at < since or until is not None and at >= until:
                 continue
-        chosen.append(video)
-    return sorted(chosen, key=lambda v: (-(published(v) or 0), v["id"])), undated
+        if video["has_text"]:
+            chosen.append(video)
+        elif video["state"] in ("queued", "downloading", "transcribing"):
+            waiting += 1
+    return sorted(chosen, key=lambda v: (-(published(v) or 0), v["id"])), undated, waiting
 
 
 def search_all(conn, query, channels, since, until, settings, embedder) -> dict:
     query_terms = terms(query)
     if not query_terms:
         raise ValueError("Type a subject to search for")
-    videos, undated = choose(conn, channels, since, until)
+    videos, undated, waiting = choose(conn, channels, since, until)
     ids = json.dumps([v["id"] for v in videos])
     hits = find_words(conn, ids, query_terms)
     hits += find_close(conn, ids, query_terms, hits, settings.close_spelling, embedder.is_common)
@@ -61,4 +64,4 @@ def search_all(conn, query, channels, since, until, settings, embedder) -> dict:
                           "published": published(video), "percent": db.coverage(conn, video)["percent"], "exact": bool(exact), "count": len(groups),
                           "results": [describe_group(conn, video["id"], g, settings) for g in groups[:PLACES]]})
     unfinished = sum(1 for v in videos if v["state"] != "ready")
-    return {"videos": sorted(found, key=lambda f: not f["exact"]), "searched": len(videos), "unfinished": unfinished, "undated": undated}
+    return {"videos": sorted(found, key=lambda f: not f["exact"]), "searched": len(videos), "unfinished": unfinished, "undated": undated, "waiting": waiting}

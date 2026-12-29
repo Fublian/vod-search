@@ -166,9 +166,11 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 #all-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #all-dates label { display: grid; color: var(--soft); font-size: 12px; }
 #all-dates input { width: 100%; min-width: 0; font-size: 13px; color: var(--text); }
-#all-channels { display: flex; flex-wrap: wrap; gap: 6px; max-height: 104px; margin-top: 10px; padding: 1px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#all-label { margin: 10px 0 5px; color: var(--soft); font-size: 12px; }
+#all-channels { display: flex; flex-wrap: wrap; gap: 6px; max-height: 104px; padding: 1px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 #all-channels label { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 9px 3px 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--soft); font-size: 12px; cursor: pointer; transition: background-color var(--quick), color var(--quick), border-color var(--quick); }
-#all-channels label:hover { color: var(--text); background: var(--hover); }
+#all-channels label:has(:disabled) { opacity: .5; border-style: dashed; cursor: default; }
+#all-channels label:not(:has(:disabled)):hover { color: var(--text); background: var(--hover); }
 #all-channels label:has(:checked) { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
 #all-channels label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
 #all-channels input { position: absolute; opacity: 0; pointer-events: none; }
@@ -186,8 +188,19 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 .box h2 { margin-top: 14px; }
 #channel-add { margin: 0; }
 #channel-site { flex: none; }
-#channels-message, #channels-state { min-height: 1.45em; margin: 8px 0; }
-#channels-message:empty, #channels-state:empty { display: block; }
+#channels-message { min-height: 1.45em; margin: 8px 0; }
+#channels-message:empty { display: block; }
+#sync { position: relative; overflow: hidden; }
+#sync-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#sync-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sync-button { flex: none; width: 92px; padding-left: 0; padding-right: 0; }
+#sync-text { min-height: 2.9em; margin: 8px 0 0; }
+#sync-waiting summary { margin-top: 8px; font-size: 13px; }
+#sync-list { max-height: 190px; margin-top: 4px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#sync-list .open { width: 100%; padding: 4px; border: none; background: none; text-align: left; }
+#sync-list .open:hover { background: var(--hover); }
+#sync-list b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sync-list small { color: var(--soft); }
 .channel { padding: 5px 2px 5px 8px; gap: 10px; }
 .channel > span { flex: 1; min-width: 0; }
 .channel .delete { margin: 0; }

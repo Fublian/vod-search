@@ -3,8 +3,8 @@ import type { AI, SearchResponse, Status, Video, VideoKey } from "./api.js";
 import { inUse, onChange, updateAI } from "./ai.js";
 import { card } from "./card.js";
 import { showChannels, updateChannels } from "./channels.js";
-import { $, clock, element, message } from "./dom.js";
-import { onGo } from "./everywhere.js";
+import { $, clock, element, message, timeLeft } from "./dom.js";
+import { onGo, showSearchable } from "./everywhere.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
@@ -60,6 +60,7 @@ function openPart(name: typeof part) {
   for (const p of PARTS) $(`part-${p}`).hidden = p !== name;
   if (name === "channels") void showChannels();
   else void showLibrary();
+  if (name === "all") void showSearchable();
 }
 for (const input of document.querySelectorAll<HTMLInputElement>("input[name=part]")) {
   input.onchange = () => {
@@ -189,13 +190,6 @@ function showProblem(text: string, button: string) {
   });
 }
 
-/** From how fast it went so far. It gets a new number about once a second, so steps of 5 are calmer to look at. */
-function timeLeft({ left }: Video): string {
-  if (left === undefined || left === null) return "";
-  if (left < 3) return ", almost done";
-  return left <= 55 ? `, about ${Math.ceil(left / 5) * 5} s left` : `, about ${Math.round(left / 60)} min left`;
-}
-
 /** How long ago the last transcribed moment of a live stream was said. */
 function ago({ said_at }: Video): string {
   if (!said_at) return "";
@@ -216,8 +210,8 @@ function showInfo(next: Video) {
       ? "Not transcribed yet. This takes seconds if the video has captions, otherwise about a minute per hour."
       : "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
     queued: next.ahead ? `In the queue. ${next.ahead} video${next.ahead === 1 ? " is" : "s are"} before this one` : "Starting...",
-    downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%${timeLeft(next)}`,
-    transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%${timeLeft(next)}`,
+    downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%${timeLeft(next.left)}`,
+    transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%${timeLeft(next.left)}`,
     ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
     live: `${next.live ? "Live" : "Ended, but YouTube is still working on it"}. Transcribed up to ${clock(next.until ?? 0)}${ago(next)}`,
     failed: "Transcription failed",
@@ -663,7 +657,7 @@ async function showStatus() {
   for (const key of active) if (!watching.has(name(key))) void tellBackground({ type: "watch", key });
   watching = new Set(active.map(name));
   if (tab === "home" && status && part !== "channels" && (active.length || status.queued)) void updateLibrary();
-  if (tab === "home" && status && part === "channels") void updateChannels();
+  if (tab === "home" && part === "channels") void updateChannels();
   if (video?.state === "not_indexed") $("action").textContent = transcribeLabel();
 }
 
@@ -673,7 +667,7 @@ function describe(status: Status | null): string {
     const { gpu_gb: used, gpu_total_gb: total } = status;
     const amount = !used ? "in use" : total ? `${used.toFixed(1)} of ${total.toFixed(0)} GB in use (${Math.round(100 * used / total)}%)` : `${used.toFixed(1)} GB in use`;
     const other = status.active.length > 0 && !status.active.some((key) => isCurrent(key));
-    return `Graphics card: ${amount}, ${status.used_for === "ai" ? "AI search" : status.automatic ? "automatic transcribing" : other ? "transcribing another video" : "transcribing"}`;
+    return `Graphics card: ${amount}, ${status.used_for === "ai" ? "AI search" : other && !status.automatic ? "transcribing another video" : "transcribing"}`;
   }
   if (status.active.length) return "Graphics card: not used yet, downloading";
   return "Graphics card: not used by VOD Search";

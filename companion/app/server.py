@@ -70,6 +70,10 @@ class ChannelChange(ChannelName):
     on: bool
 
 
+class SyncRequest(BaseModel):
+    on: bool
+
+
 class SearchedChannel(BaseModel):
     site: str = Field(max_length=20)
     channel: str = Field(max_length=200)
@@ -264,6 +268,16 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
             auto.select(conn, jobs, site, login, request.on)
             if request.on:
                 looking.wake.set()
+            return auto.describe(conn, jobs)
+        finally:
+            conn.close()
+
+    @app.put("/v1/sync")
+    def sync(request: SyncRequest):
+        """The user does not want to wait until they are away."""
+        conn = connection()
+        try:
+            auto.sync(conn, jobs, looking, request.on)
             return auto.describe(conn, jobs)
         finally:
             conn.close()

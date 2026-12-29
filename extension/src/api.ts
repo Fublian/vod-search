@@ -117,11 +117,15 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
 export interface Found extends VideoKey {
   title: string | null; channel: string | null; published: number | null; percent: number; exact: boolean; count: number; results: Result[];
 }
-export interface FoundAll { videos: Found[]; searched: number; unfinished: number; undated: number }
+export interface FoundAll { videos: Found[]; searched: number; unfinished: number; undated: number; waiting: number }
 export interface Where { channels: { site: string; channel: string }[]; since: number | null; until: number | null }
 
 export interface Channel { site: string; login: string; name: string; auto: boolean; error: string | null; checked_at: number | null; waiting: number }
-export interface Channels { when_away: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number }
+interface About extends VideoKey { title: string | null; channel: string | null }
+export interface Channels { when_away: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number;
+  videos: About[]; left: number; // seconds of video still to do
+  current: (About & { state: State; percent: number; left: number | null }) | null;
+  syncing: boolean; looking: boolean; full_screen: boolean; busy: boolean } // busy: with a video the user asked for
 
 /** One line in the list of videos. */
 export interface Item extends VideoKey { title: string | null; channel: string | null; state: State; live: boolean; duration: number | null; percent: number }
@@ -153,6 +157,8 @@ export const importChannels = (channels: { site: string; login: string; name: st
   call<Channels>("POST", "/v1/channels/import", { channels });
 /** on: transcribe its new videos automatically. */
 export const selectChannel = ({ site, login }: Channel, on: boolean) => call<Channels>("PUT", "/v1/channels", { site, login, on });
+/** Do everything that waits now, instead of when the user is away. */
+export const sync = (on: boolean) => call<Channels>("PUT", "/v1/sync", { on });
 export const forgetChannel = ({ site, login }: Channel) =>
   call<Channels>("DELETE", `/v1/channels/${encodeURIComponent(site)}/${encodeURIComponent(login)}`);
 export const getLibrary = () => call<Item[]>("GET", "/v1/videos");
