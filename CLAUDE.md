@@ -1,0 +1,34 @@
+# VOD Search
+
+Chrome side panel that finds where a subject is spoken about in a video and jumps there.
+Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
+
+**Current phase: 0** (prove the risky parts, throwaway code in `phase0/`).
+Work on one phase at a time. Do not start the next one until the user has reported results.
+
+## Environment
+- Windows 11, RTX 3060 Ti (8 GB). Streams are in English.
+- Always use `.venv\Scripts\python.exe`. The bare `python` on this PC is an MSYS2 build that cannot install the packages.
+- Python is 3.13 (the design says 3.12; 3.13 was chosen because it was already installed).
+- CUDA libraries come from the `nvidia-cublas-cu12` and `nvidia-cudnn-cu12` packages; their `bin` folders must be on `PATH` before faster-whisper loads.
+
+## Key rules
+**Security**
+- The companion binds to `127.0.0.1` only. Every request needs the token; check `Host` and `Origin` too.
+- Accept `{site, id}`, never a URL. Validate the ID and build the URL in the companion.
+- Run subprocesses with an argument list, never a shell string.
+- The AI key lives in Windows Credential Manager. Never in the extension, never returned by the API.
+- Transcript and chat are untrusted text. Give the AI model no tools.
+
+**Extension**
+- Call the companion from the side panel page, never from a content script.
+- The launcher replies to one message and exits. Only protocol bytes may go to stdout.
+
+**Transcription**
+- Batched faster-whisper needs `without_timestamps=False`, or jumps are imprecise. Keep voice detection on.
+- Decode in windows of about 10 minutes, never the whole file. Commit each window so work can resume.
+
+**Search results**
+- Timestamps and quotes come from the database only. Reject segment IDs the model was not given.
+- Always state coverage: "No match in the 92% that has been transcribed", never "not discussed".
+- Chat is a hint, never proof. A chat failure never fails a job. If AI fails, show Text results.

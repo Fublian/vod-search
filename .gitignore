@@ -1,0 +1,16 @@
+.venv/
+node_modules/
+__pycache__/
+dist/
+
+# local data: audio, transcripts, tokens, logs
+data/
+*.db
+*.db-*
+*.log
+*.pem
+.env
+
+# written by phase0/launcher/install.ps1 (contains local paths)
+phase0/launcher/host.json
+phase0/launcher/launcher.bat
