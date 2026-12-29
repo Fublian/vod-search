@@ -1,6 +1,7 @@
 """Chrome starts this for every message. It reads one, replies and exits. Standard library only.
 
-{"cmd": "start"}                                 start the companion if needed; reply with port and token
+{"cmd": "start"}                                 start the companion if needed, or again if its code has changed;
+                                                 reply with port and token
 {"cmd": "status", "videos": [{"site", "id"}]}    how these videos are doing; never starts anything
 
 Only the reply may go to stdout, or Chrome drops the connection."""
@@ -32,9 +33,15 @@ def get_token():
     return path.read_text().strip()
 
 
-def get(path, token):
+def newest_code():
+    """The same as in server.py: changes when the program is updated."""
+    return max(p.stat().st_mtime_ns for p in (ROOT / "companion" / "app").rglob("*.py"))
+
+
+def get(path, token, method="GET"):
     """The companion's answer, or None if it is not running."""
-    request = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", headers={"Authorization": f"Bearer {token}"})
+    request = urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", method=method,
+                                     headers={"Authorization": f"Bearer {token}"})
     try:
         with urllib.request.urlopen(request, timeout=2) as r:
             return json.load(r)
@@ -60,6 +67,15 @@ def spawn():
 def start():
     token = get_token()
     health = get("/health", token)
+    if health and health.get("app") == "vod-search" and health.get("code") != newest_code():
+        get("/v1/stop", token, "POST")  # it still runs the old code; what it was transcribing continues afterwards
+        deadline = time.time() + 20
+        while health and time.time() < deadline:
+            time.sleep(0.2)
+            health = get("/health", token)
+        if health:
+            raise RuntimeError("VOD Search was updated, but the old background program does not close. "
+                               "Press Close it now in Settings, or restart the PC.")
     if not health:
         spawn()  # two at once do no harm: the second cannot open the port and stops
         deadline = time.time() + 20

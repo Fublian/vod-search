@@ -7,6 +7,7 @@ import secrets
 import threading
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -28,6 +29,8 @@ from .sites.base import SiteError
 from .transcript import lines
 
 VERSION = "0.1.0"
+# The launcher compares this with the files, to replace a companion that still runs older code.
+CODE = max(p.stat().st_mtime_ns for p in Path(__file__).parent.rglob("*.py"))
 PORT = 8765
 ORIGIN = "chrome-extension://gkkmkhblfgenmiginhkllfidiendpiih"
 IDLE_EXIT = 30 * 60
@@ -140,7 +143,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
 
     @app.get("/health")
     def health():
-        return {"app": "vod-search", "version": VERSION}
+        return {"app": "vod-search", "version": VERSION, "code": CODE}
 
     @app.get("/v1/status")
     def status():

@@ -28,7 +28,7 @@ cd companion; ..\.venv\Scripts\python.exe -m pytest -q
 Library, settings and models are in `%LOCALAPPDATA%\vod-search`, not in the repository.
 Settings are defined once in `companion/app/config.py`; their defaults are the recommended values. The side panel must show the same settings through the API.
 
-The companion (`companion/app/server.py`) keeps running old code until it is stopped; it stops itself after 30 idle minutes. Log: `%LOCALAPPDATA%\vod-search\companion.log`.
+The companion (`companion/app/server.py`) keeps running old code until it is stopped. The launcher replaces it when the panel is opened after a change (`code` in `/health`); it also stops itself after 30 idle minutes. Log: `%LOCALAPPDATA%\vod-search\companion.log`.
 The extension ID comes from `key` in `extension/manifest.json` and is repeated in `server.py` and `install.ps1`.
 
 ## Key rules
