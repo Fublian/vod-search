@@ -1,5 +1,6 @@
-"""Whether the user is at the PC, so automatic work never takes the graphics card from a game."""
+"""Whether the user is at the PC, so automatic work never takes the graphics card from a game, and whether Chrome is open."""
 import ctypes
+import time
 from ctypes import wintypes
 
 from . import config
@@ -23,6 +24,48 @@ def idle_seconds() -> float:
 def full_screen() -> bool:
     state = ctypes.c_int()
     return ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) == 0 and state.value in FULL_SCREEN
+
+
+def chrome_open() -> bool:
+    """Has a window, also a minimized one. Its processes say nothing: Chrome can leave some behind when it is closed."""
+    user, kernel = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    found = False
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        nonlocal found
+        kind = ctypes.create_unicode_buffer(64)
+        user.GetClassNameW(window, kind, 64)
+        if not user.IsWindowVisible(window) or not kind.value.startswith("Chrome_WidgetWin"):
+            return True  # the next window
+        number = wintypes.DWORD()
+        user.GetWindowThreadProcessId(window, ctypes.byref(number))
+        process = kernel.OpenProcess(0x1000, False, number.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if process:
+            path, size = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+            kernel.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+            kernel.CloseHandle(process)
+            found = path.value.lower().endswith("\\chrome.exe")  # Discord and others have the same kind of window
+        return not found
+
+    user.EnumWindows(look, 0)
+    return found
+
+
+class ChromeWatch:
+    """Notices that Chrome was closed. Only if it was open before: the companion can also be started without it."""
+    WAIT = 10  # seconds. Chrome closes for a moment when it restarts for an update
+
+    def __init__(self):
+        self.last_seen = None
+
+    def closed(self) -> bool:
+        if chrome_open():
+            self.last_seen = time.monotonic()
+        return self.last_seen is not None and time.monotonic() - self.last_seen >= self.WAIT
 
 
 def may_use_card(settings, now=False) -> bool:

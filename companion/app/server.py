@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from . import auto, config, db, gpu
+from . import auto, config, db, gpu, presence
 from .ai import providers
 from .ai.base import AIError
 from .ai.find import EXPAND, Terms
@@ -574,8 +574,13 @@ def main():
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_config=None, access_log=False))
 
     def exit_when_idle():
+        chrome = presence.ChromeWatch()
         while True:
-            time.sleep(30)
+            if chrome.closed() and not config.load().keep_on:
+                log.info("Chrome was closed, stopping")
+                stop()
+                return
+            time.sleep(5)
             if app.state.busy():
                 app.state.last_used = time.monotonic()
             elif time.monotonic() - app.state.last_used > IDLE_EXIT:

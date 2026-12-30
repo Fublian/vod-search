@@ -30,8 +30,13 @@ function show(settings: Setting[]) {
   shown = now;
   const parts: HTMLElement[] = [];
   for (const group of new Set(settings.map((s) => s.group))) {
+    const rows = settings.filter((s) => s.group === group).map(row);
+    if (group === "Background program") { // has a card of its own, with a button
+      $("background-settings").replaceChildren(...rows);
+      continue;
+    }
     const section = element("section");
-    section.append(element("h2", "", group), ...settings.filter((s) => s.group === group).map(row));
+    section.append(element("h2", "", group), ...rows);
     parts.push(section);
   }
   $("settings-list").replaceChildren(...parts);

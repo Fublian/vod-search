@@ -21,6 +21,7 @@ def setting(default, group, label, help, choices=None, low=None, high=None):
 
 # In this order in the panel. A setting for one site belongs in the section of that site.
 TRANSCRIBING, RESULTS, LIVE, AUTO, YOUTUBE = "Transcribing", "Search results", "Live streams", "Auto sync", "YouTube"
+BACKGROUND = "Background program"  # the panel has a card with this title
 AWAY, ANY_TIME = "when I am away", "any time"
 
 
@@ -46,6 +47,8 @@ class Settings:
     auto_days: int = setting(7, AUTO, "How far back (days)", "Older videos of these channels are left alone", choices=(1, 3, 7, 14, 30))
     youtube_captions: bool = setting(True, YOUTUBE, "Use captions", "Ready in seconds, without the graphics card. "
                                      "Whisper is used when a video has none")
+    keep_on: bool = setting(False, BACKGROUND, "Keep working when Chrome is closed", "Off: everything stops within seconds after you close Chrome, "
+                            "and goes on when you open it again. On: it first finishes what waits, also auto sync")
 
 
 FIELDS = {f.name: f for f in dataclasses.fields(Settings)}

@@ -38,7 +38,7 @@ async function keep(next: Channels) {
 function draw(next: Channels | null) {
   const all = next?.channels ?? [];
   $("channels-note").textContent = "Switch on a channel to transcribe its new videos "
-    + (next?.when_away === false ? "automatically." : `while you are away (${next?.away_minutes ?? 10} minutes without mouse or keyboard).`);
+    + (next?.when_away === false ? "automatically." : `while ${next?.keep_on ? "" : "Chrome is open and "}you are away (${next?.away_minutes ?? 10} minutes without mouse or keyboard).`);
   $("channels").hidden = !all.length;
   $("channels-intro").hidden = all.length > 0;
   $("channels-count").textContent = `${all.filter((c) => c.auto).length}/${all.length} synced`;

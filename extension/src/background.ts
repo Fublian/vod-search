@@ -67,7 +67,12 @@ let next: ReturnType<typeof setTimeout> | undefined;
 async function check() {
   const keys = await watched();
   if (!keys.length) return;
-  const reply = await ask(keys);
+  let reply = await ask(keys);
+  const { begun, closed } = await chrome.storage.session.get(["begun", "closed"]);
+  if (reply && !reply.running && !begun && !closed) {
+    await launch(); // it stopped together with Chrome. Only once after each start of Chrome (begun)
+    reply = await ask(keys);
+  }
   if (!reply) return; // try again at the next alarm
   const videos = reply.videos;
   for (const v of videos) {
@@ -142,6 +147,10 @@ async function checkAuto() {
   await chrome.storage.session.set({ looked: Date.now() });
   await launch();
 }
+
+// Wakes this script when Chrome starts. Something may be unfinished from the last time.
+chrome.runtime.onStartup.addListener(() => void checkSoon());
+void checkSoon();
 
 async function planAuto() {
   if ((await chrome.storage.local.get("auto")).auto && !(await chrome.alarms.get(AUTO_ALARM))) await chrome.alarms.create(AUTO_ALARM, { periodInMinutes: 1 });

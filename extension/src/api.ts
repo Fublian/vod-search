@@ -80,7 +80,7 @@ export async function launch(): Promise<Connection> {
   }
   if (!reply?.ok) throw new Error(reply?.error ?? "The companion did not answer");
   const made = { port: reply.port, token: reply.token };
-  await chrome.storage.session.set({ connection: made, closed: false }); // for the background script
+  await chrome.storage.session.set({ connection: made, closed: false, begun: true }); // for the background script
   return made;
 }
 
@@ -135,7 +135,7 @@ export interface Channel { site: string; login: string; name: string; auto: bool
 /** A video of a selected channel. Without a state it still waits. */
 export interface Doing extends VideoKey { title: string | null; channel: string | null; state?: State; percent: number; left?: number | null;
   asked: boolean } // by the user, so it goes before the others
-export interface Channels { when_away: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number;
+export interface Channels { when_away: boolean; keep_on: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number;
   videos: Doing[]; left: number; // seconds of video still to do
   current: Doing | null;
   syncing: boolean; looking: boolean; full_screen: boolean; busy: boolean } // busy: with a video the user asked for

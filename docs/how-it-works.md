@@ -1,7 +1,8 @@
 # How VOD Search works
 
 An extension cannot download audio or use the graphics card. So there are two parts: the **panel** in Chrome, and a
-**companion**, a small program on your PC that does the work. Chrome starts it when it is needed.
+**companion**, a small program on your PC that does the work. Chrome starts it when it is needed, and it stops when you
+close Chrome (you can change that under Settings).
 
 ## The parts
 
@@ -38,7 +39,7 @@ flowchart LR
 |---|---|---|
 | Side panel | Everything you see. Knows which video is open and moves the player | [extension/](../extension) |
 | Launcher | Chrome starts it for each message. It starts the companion, replies and ends | [launcher/](../launcher) |
-| Companion | Downloads, transcribes, searches and keeps the library. Closes after 30 minutes without use | [companion/](../companion) |
+| Companion | Downloads, transcribes, searches and keeps the library. Closes when Chrome is closed, and after 30 minutes without use | [companion/](../companion) |
 | Whisper | Runs in its own process, so the graphics memory is free again when the queue is empty | [companion/app/transcribe/](../companion/app/transcribe) |
 
 ## From a video to a transcript

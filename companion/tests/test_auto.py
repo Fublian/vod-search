@@ -245,3 +245,22 @@ def test_a_sync_shows_what_the_user_asked_for_and_does_one_at_a_time(jobs, work,
     wait(lambda: not jobs.active and not jobs.later)
     assert work.started == ["1", "9", "1", "2"] or work.started == ["1", "9", "2", "1"]
     assert auto.describe(conn, jobs)["current"] is None
+
+
+def test_notices_that_chrome_was_closed_but_not_a_restart(monkeypatch):
+    clock, is_open = {"now": 100.0}, {"chrome": False}
+    monkeypatch.setattr(presence.time, "monotonic", lambda: clock["now"])
+    monkeypatch.setattr(presence, "chrome_open", lambda: is_open["chrome"])
+    watch = presence.ChromeWatch()
+
+    def after(seconds, chrome):
+        clock["now"] += seconds
+        is_open["chrome"] = chrome
+        return watch.closed()
+
+    assert not after(1000, False)  # never open: started without Chrome
+    assert not after(5, True)
+    assert not after(5, False)     # an update: gone for a moment
+    assert not after(3, True)
+    assert not after(5, False)
+    assert after(6, False)

@@ -132,7 +132,7 @@ def describe(conn, jobs) -> dict:
             waiting[(site, row["login"])] = waiting.get((site, row["login"]), 0) + 1
     current, videos, left = _progress(conn, jobs)
     blocked = jobs.syncing and bool(jobs.later) and not presence.may_use_card(settings, True)
-    return {"when_away": settings.auto_when == config.AWAY, "away_minutes": settings.auto_away_minutes, "days": settings.auto_days,
+    return {"when_away": settings.auto_when == config.AWAY, "away_minutes": settings.auto_away_minutes, "days": settings.auto_days, "keep_on": settings.keep_on,
             "waiting": len(videos), "videos": videos[:50], "left": round(left), "current": current, "syncing": jobs.syncing,
             "looking": jobs.looking, "full_screen": blocked, "busy": bool(jobs.queue) or any(not r.auto for r in list(jobs.active.values())),
             "channels": [{"site": c["site"], "login": c["login"], "name": c["name"], "auto": bool(c["auto"]), "error": c["error"],

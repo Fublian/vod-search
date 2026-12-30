@@ -110,6 +110,9 @@ class Jobs:
 
     def start(self):
         """Also continues what was unfinished when the companion last stopped."""
+        for path in (config.data_dir() / "audio").glob("live-*"):
+            if time.time() - path.stat().st_mtime > 3600:  # left behind when it was stopped halfway
+                path.unlink(missing_ok=True)
         conn = self._connect()
         for row in conn.execute("SELECT site, site_id, auto, published_at FROM videos "
                                 "WHERE state IN ('queued', 'downloading', 'transcribing') ORDER BY id"):

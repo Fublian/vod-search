@@ -8,7 +8,7 @@ It works on **Twitch**, **YouTube** and **Kick**, for finished videos and for li
 - **Search what was said**, by words or by meaning (AI), and click a result to jump to that moment.
 - **Read along** in a transcript that follows the video. Click a line to go there, or download it as subtitles (`.srt`).
 - **Search all your videos at once**, by channel and period: "who talked about the new patch in the last two days?"
-- **Auto sync** the channels you choose: their new videos are transcribed while you are away from the PC.
+- **Auto sync** the channels you choose: their new videos are transcribed while Chrome is open and you are away from the PC.
 
 Speech is turned into text on your own PC. There is no account and no server.
 How it all fits together: [docs/how-it-works.md](docs/how-it-works.md).
@@ -110,6 +110,7 @@ Then press the reload arrow of VOD Search in `chrome://extensions`, and close an
 | Transcribing says ffmpeg cannot be found | Restart Chrome: it only sees programs that were installed before it started |
 | "Transcribing needs an NVIDIA graphics card" | Update the driver of the card |
 | Out of memory while transcribing | **Settings > Transcribing**: set the batch size to 4 |
+| Is anything still running? | It stops within seconds after you close Chrome, unless you switched on **Settings > Background program > Keep working when Chrome is closed**. In Task Manager it is called `python.exe` |
 | No notifications | Turn on Google Chrome in Windows Settings > System > Notifications |
 
 ## Uninstall

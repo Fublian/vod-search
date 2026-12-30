@@ -47,7 +47,7 @@ cd companion; ..\.venv\Scripts\python.exe -m pytest -q
 ```
 
 - Always use `.venv\Scripts\python.exe`. Python must be a normal 64-bit Windows build (3.12 or 3.13), not the one from MSYS2.
-- The companion keeps running old code until it is stopped. The launcher replaces it when the panel is opened after a change (`code` in `/health`). It also stops after 30 idle minutes. Log: `%LOCALAPPDATA%\vod-search\companion.log`.
+- The companion keeps running old code until it is stopped. The launcher replaces it when the panel is opened after a change (`code` in `/health`). It also stops after 30 idle minutes, and about 15 seconds after the last window of Chrome is closed (`presence.ChromeWatch`, setting `keep_on`), but only if it has seen one. `background.ts` starts it once after Chrome starts if a video was unfinished. Log: `%LOCALAPPDATA%\vod-search\companion.log`.
 - `VOD_SEARCH_DATA` points the companion at another data folder, for testing. API keys are then kept apart too.
 - Settings are defined once, in `companion/app/config.py`, and their defaults are the recommended values. The panel draws them from the API.
 - The ID of the extension comes from `key` in `extension/manifest.json` and is repeated in `server.py` and `launcher/install.ps1`.
