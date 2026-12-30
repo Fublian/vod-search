@@ -13,7 +13,6 @@ launcher/launcher.bat
 # never in git: audio, transcripts, tokens, logs, personal notes
 data/
 notes/
-CLAUDE.local.md
 *.db
 *.db-*
 *.log
