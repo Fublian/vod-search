@@ -3,7 +3,7 @@ import type { AI, SearchResponse, Status, Video, VideoKey } from "./api.js";
 import { inUse, onChange, updateAI } from "./ai.js";
 import { card } from "./card.js";
 import { showChannels, updateChannels } from "./channels.js";
-import { $, clock, element, message, picture, timeLeft } from "./dom.js";
+import { $, byline, clock, element, message, picture, timeLeft } from "./dom.js";
 import { onGo, onSetUp, searchFor, showSearchable } from "./everywhere.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
@@ -214,23 +214,25 @@ function showInfo(next: Video) {
   const working = api.isWorking(next.state);
   const c = next.coverage;
   const live = next.live || next.state === "live"; // it has no length yet
-  const about = [next.channel, c?.duration_seconds && !live ? clock(c.duration_seconds) : ""].filter(Boolean).join(", ");
-  const percent = c?.percent ?? 0;
-  const states: Record<api.State, string> = {
-    waiting: `${percent ? `${percent}% transcribed. ` : ""}A new video of a channel you switched on. It is transcribed while you are away`,
-    not_indexed: next.site === "youtube"
-      ? "Not transcribed yet. This takes seconds if the video has captions, otherwise about a minute per hour."
-      : "This VOD has not been transcribed yet. It takes about 4 minutes for a 5-hour stream.",
-    queued: next.ahead ? `In the queue. ${next.ahead} video${next.ahead === 1 ? " is" : "s are"} before this one` : "Starting...",
-    downloading: `Downloading audio, ${Math.round((next.progress ?? 0) * 100)}%${timeLeft(next.left)}`,
-    transcribing: next.source?.startsWith("youtube") ? `Reading captions, ${percent}%` : `Transcribing, ${percent}%${timeLeft(next.left)}`,
-    ready: { "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed",
-    live: `${next.live ? "Live" : "Ended, but YouTube is still working on it"}. Transcribed up to ${clock(next.until ?? 0)}${ago(next)}`,
-    failed: "Transcription failed",
-    cancelled: percent ? `Stopped at ${percent}%` : "Stopped",
+  const length = c?.duration_seconds && !live ? clock(c.duration_seconds) : "";
+  const percent = c?.percent ?? 0, captions = next.source?.startsWith("youtube");
+  const upTo = `Transcribed up to ${clock(next.until ?? 0)}${ago(next)}`;
+  // What happens with it, and the details.
+  const states: Record<api.State, [string, string]> = {
+    waiting: [percent ? `Waiting at ${percent}%` : "Waiting", "Auto sync does this one while you are away."],
+    not_indexed: ["Not transcribed yet", next.site === "youtube"
+      ? "Takes seconds if the video has captions, otherwise about a minute per hour." : "Takes about 4 minutes for a 5-hour stream."],
+    queued: next.ahead ? ["In the queue", `${next.ahead} video${next.ahead === 1 ? "" : "s"} before this one`] : ["Starting", ""],
+    downloading: ["Downloading", `${Math.round((next.progress ?? 0) * 100)}%${timeLeft(next.left)}`],
+    transcribing: [captions ? "Reading captions" : "Transcribing", `${percent}%${captions ? "" : timeLeft(next.left)}`],
+    ready: [{ "youtube:auto": "Automatic captions", "youtube:captions": "Captions" }[next.source ?? ""] ?? "Transcribed", length],
+    live: next.live ? ["Live", upTo] : ["Ended", `YouTube is still working on it. ${upTo}`],
+    failed: ["Failed", ""],
+    cancelled: [percent ? `Stopped at ${percent}%` : "Stopped", length],
   };
   const updating = next.keep_up && working && hasText(next); // say the same as between two updates
-  $("info").textContent = [about, updating ? `${states.live}, updating...` : states[next.state]].filter(Boolean).join(" - ");
+  const [state, rest] = updating ? ["Updating", upTo] : states[next.state];
+  $("info").replaceChildren(byline(next.channel ?? null, state, rest, working && next.state !== "queued"));
 }
 
 setInterval(() => {

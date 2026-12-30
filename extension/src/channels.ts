@@ -4,7 +4,7 @@ import type { Channel, Channels, Doing } from "./api.js";
 import { $, byline, element, message, picture, timeLeft } from "./dom.js";
 import { readFollows } from "./follows.js";
 import { platformFilter, SITE_NAMES } from "./platforms.js";
-import { openVideo } from "./sites.js";
+import { channelLink, openVideo } from "./sites.js";
 
 const list = $("channels-list");
 const idOf = (c: { site: string; login: string }) => `${c.site}/${c.login}`;
@@ -37,12 +37,11 @@ async function keep(next: Channels) {
 
 function draw(next: Channels | null) {
   const all = next?.channels ?? [];
-  $("channels-note").textContent = "New videos of those you switch on are transcribed automatically"
-    + (next?.when_away === false ? "." : `, while you are away: when nobody has used the mouse or keyboard for ${next?.away_minutes ?? 10} minutes and nothing is full-screen.`)
-    + " You can change this under Settings.";
+  $("channels-note").textContent = "Switch on a channel to transcribe its new videos "
+    + (next?.when_away === false ? "automatically." : `while you are away (${next?.away_minutes ?? 10} minutes without mouse or keyboard).`);
   $("channels").hidden = !all.length;
   $("channels-intro").hidden = all.length > 0;
-  $("channels-count").textContent = `${all.filter((c) => c.auto).length} of ${all.length} on`;
+  $("channels-count").textContent = `${all.filter((c) => c.auto).length}/${all.length} synced`;
   drawSync(next, all.filter((c) => c.auto));
   const as = JSON.stringify([all.map((c) => ({ ...c, checked_at: c.checked_at && Math.floor((Date.now() / 1000 - c.checked_at) / 60) })), order.length]);
   if (as === shown) return;
@@ -153,10 +152,15 @@ function about(c: Channel): string {
 }
 
 function row(c: Channel): HTMLElement {
-  const box = element("div", "video channel"), label = element("span"), on = element("input"), remove = element("button", "small-button delete");
+  const box = element("div", "video channel"), open = element("a", "open"), label = element("span"), name = element("b", "", c.name), on = element("input"), remove = element("button", "small-button delete");
   box.dataset.id = idOf(c);
-  label.append(element("b", "", c.name), element("small", c.auto && c.error ? "error" : "", about(c)));
-  label.title = c.name;
+  name.append(picture("away", "away"));
+  label.append(name, element("small", c.auto && c.error ? "error" : "", about(c)));
+  open.href = channelLink(c);
+  open.target = "_blank";
+  open.rel = "noreferrer";
+  open.title = `Open ${c.name} on ${SITE_NAMES[c.site] ?? c.site}`;
+  open.append(picture(`logo-${c.site}`, `logo ${c.site}`), label);
   on.type = "checkbox";
   on.checked = c.auto;
   on.title = "Transcribe new videos automatically";
@@ -169,7 +173,7 @@ function row(c: Channel): HTMLElement {
   remove.title = "Remove from this list";
   remove.setAttribute("aria-label", `Remove ${c.name} from this list`);
   remove.onclick = () => void change(remove, () => api.forgetChannel(c));
-  box.append(picture(`logo-${c.site}`, `logo ${c.site}`), label, on, remove);
+  box.append(open, on, remove);
   return box;
 }
 

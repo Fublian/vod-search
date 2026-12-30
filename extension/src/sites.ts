@@ -34,6 +34,12 @@ export function parseChannel(url: string | undefined): string | null {
   return name && !NOT_CHANNELS.has(name) ? `${found![1] === "kick.com" ? "kick" : "twitch"}/${name}` : null;
 }
 
+export function channelLink({ site, login }: { site: string; login: string }): string {
+  const name = encodeURIComponent(login).replace("%40", "@");
+  if (site === "youtube") return `https://www.youtube.com/${name.startsWith("@") ? "" : "channel/"}${name}`;
+  return `https://${site === "kick" ? "kick.com" : "www.twitch.tv"}/${name}`;
+}
+
 export function link({ site, id }: VideoKey, seconds = 0): string {
   const s = Math.floor(seconds);
   if (site === "youtube") return `https://www.youtube.com/watch?v=${id}&t=${s}s`;

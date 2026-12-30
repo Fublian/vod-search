@@ -20,7 +20,7 @@ def setting(default, group, label, help, choices=None, low=None, high=None):
 
 
 # In this order in the panel. A setting for one site belongs in the section of that site.
-TRANSCRIBING, RESULTS, LIVE, AUTO, YOUTUBE = "Transcribing", "Search results", "Live streams", "Automatic transcribing", "YouTube"
+TRANSCRIBING, RESULTS, LIVE, AUTO, YOUTUBE = "Transcribing", "Search results", "Live streams", "Auto sync", "YouTube"
 AWAY, ANY_TIME = "when I am away", "any time"
 
 
