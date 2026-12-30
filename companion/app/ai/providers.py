@@ -103,6 +103,11 @@ def describe() -> dict:
          "ready": is_ready(name, saved), "private": is_private(name, saved)} for name, info in PROVIDERS.items()]}
 
 
+def describe_active() -> dict:
+    current = describe()
+    return next({k: p[k] for k in ("label", "ready", "private")} for p in current["providers"] if p["id"] == current["active"])
+
+
 def configure(name, key=None, model=None, url=None, activate=False):
     """Only what is given changes. The first time a provider is complete, it becomes the one in use."""
     if name not in PROVIDERS:

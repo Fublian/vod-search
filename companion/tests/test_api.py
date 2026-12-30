@@ -227,7 +227,7 @@ def test_library(client, conn, fake):
     videos = client.get("/v1/videos").json()
     assert [v["id"] for v in videos] == ["2", "1"]
     assert videos[0] == {"site": "twitch", "id": "2", "title": "Title 2", "channel": "Channel", "state": "ready", "live": False,
-                         "duration": 1500, "percent": 100}
+                         "duration": 1500, "percent": 100, "published": None, "ended": None}
 
 
 # ---------- channels and searching everywhere ----------

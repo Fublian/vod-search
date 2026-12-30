@@ -3,19 +3,28 @@
 const PAGES: Record<string, string> = {
   twitch: "https://www.twitch.tv/directory/following/channels",
   youtube: "https://www.youtube.com/feed/channels",
-  kick: "https://kick.com/following/channels",
+  kick: "https://kick.com/following",
 };
+/** The page may have another address in the end, such as /following/channels. Anywhere else means: not logged in. */
+const INSIDE: Record<string, string> = { twitch: "/directory/following", youtube: "/feed/channels", kick: "/following" };
 
 export interface Follow { login: string; name: string }
 
 /** Runs inside the page. Scrolls on until no more channels appear. */
-async function read(site: string): Promise<Follow[] | "login"> {
-  const start = location.pathname, found = new Map<string, string>();
-  const notChannels = ["directory", "videos", "settings", "subscriptions", "search", "downloads", "following", "browse", "categories", "category", "clips", "login", "signup", "wallet", "drops"];
-  const began = Date.now();
+async function read(site: string, inside: string): Promise<Follow[] | "login"> {
+  const found = new Map<string, string>();
+  const notChannels = ["directory", "videos", "settings", "subscriptions", "search", "downloads", "following", "browse", "categories", "category", "clips", "login", "signup", "wallet", "drops", "events", "leaderboards"];
+  let began = Date.now(), looked = began;
   let last = Date.now();
   while (Date.now() - began < 90_000 && Date.now() - last < (found.size ? 3500 : 12_000)) {
-    if (location.pathname !== start) return "login"; // sent away, because this page is only for who is logged in
+    // A message on the page, for example of another extension, stops everything until it is closed. That time does not count.
+    const stood = Date.now() - looked;
+    if (stood > 3000) {
+      began += stood;
+      last += stood;
+    }
+    looked = Date.now();
+    if (!location.pathname.startsWith(inside)) return "login"; // sent away, because this page is only for who is logged in
     let links = [...document.querySelectorAll<HTMLAnchorElement>(site === "youtube" ? "ytd-channel-renderer a[href]" : "main a[href]")];
     if (site === "youtube" && !links.length) links = [...document.querySelectorAll<HTMLAnchorElement>("#page-manager a[href^='/@']")];
     for (const a of links) {
@@ -25,7 +34,8 @@ async function read(site: string): Promise<Follow[] | "login"> {
       if (!login || notChannels.includes(login.toLowerCase())) continue;
       const own = a.closest("ytd-channel-renderer")?.querySelector("ytd-channel-name #text, #channel-title")?.textContent?.trim();
       const text = a.textContent?.trim() ?? "";
-      const name = own || (text.toLowerCase() === login.toLowerCase() ? text : "");
+      // Behind the name there may be more, such as the number of followers.
+      const name = own || (text.toLowerCase().startsWith(login.toLowerCase()) ? text.slice(0, login.length) : "");
       if (!found.has(login)) last = Date.now();
       if (name || !found.has(login)) found.set(login, name || found.get(login) || login);
     }
@@ -48,9 +58,9 @@ export async function readFollows(site: string): Promise<Follow[] | "login"> {
   let done: Follow[] | "login" = "login";
   try {
     for (let i = 0; i < 100 && (await chrome.tabs.get(id)).status !== "complete"; i++) await new Promise((r) => setTimeout(r, 200));
-    const url = (await chrome.tabs.get(id)).url ?? "";
-    if (url.startsWith(PAGES[site]!)) {
-      const [answer] = await chrome.scripting.executeScript({ target: { tabId: id }, func: read, args: [site] });
+    const url = new URL((await chrome.tabs.get(id)).url || "about:blank");
+    if (url.origin === new URL(PAGES[site]!).origin && url.pathname.startsWith(INSIDE[site]!)) {
+      const [answer] = await chrome.scripting.executeScript({ target: { tabId: id }, func: read, args: [site, INSIDE[site]!] });
       done = (answer?.result as Follow[] | "login" | undefined) ?? "login";
     }
   } catch (e) {

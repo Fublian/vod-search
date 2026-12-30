@@ -32,7 +32,7 @@ class Settings:
     keep_audio: bool = setting(False, TRANSCRIBING, "Keep audio", "Keep the downloaded audio after transcribing")
     at_once: int = setting(1, TRANSCRIBING, "Videos at once", "The others wait in a queue. Two at once is not faster in total, and "
                            "needs twice the graphics memory: about 6 GB with batch size 8", choices=(1, 2))
-    start_early_seconds: int = setting(10, RESULTS, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
+    start_early_seconds: int = setting(5, RESULTS, "Start early (seconds)", "Start playback this long before a match", low=0, high=60)
     group_gap_seconds: int = setting(90, RESULTS, "Group matches (seconds)", "Matches closer together than this count as one discussion",
                                      low=10, high=600)
     close_spelling: int = setting(80, RESULTS, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)

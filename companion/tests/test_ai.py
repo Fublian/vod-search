@@ -11,7 +11,7 @@ from conftest import FakeEmbedder, spoken
 from test_api import client, fake, wait_for  # noqa: F401 (fixtures)
 
 from app import config, db
-from app.ai import find as finding, install, providers
+from app.ai import find as finding, install, providers, searches
 from app.ai.base import AIError, Provider, parse
 from app.ai.find import Place, Places, Terms
 from app.ai.openai_compatible import OpenAICompatible
@@ -52,7 +52,7 @@ def run(conn, video, ai, whole=False, query="pets"):
 def test_places_come_from_the_database(conn, video):
     v = video(spoken(10, "my dog is great"), spoken(100, "something else"))
     found = run(conn, v, FakeAI(place(0, 0)))
-    assert [(r["start"], r["end"], r["seek_to"], r["quotes"][0]["text"]) for r in found] == [(10, 12, 0, "my dog is great")]
+    assert [(r["start"], r["end"], r["seek_to"], r["quotes"][0]["text"]) for r in found] == [(10, 12, 5, "my dog is great")]
     assert found[0]["match"] == "ai" and found[0]["summary"] == "about a dog"
 
 
@@ -178,6 +178,7 @@ def ready(client, fake, monkeypatch):
     def use(ai, name="openai"):
         monkeypatch.setattr(providers, "make", lambda n=None: ai)
         monkeypatch.setattr(providers, "in_use", lambda: (name, "m"))
+        monkeypatch.setattr(providers, "describe_active", lambda: {"label": "Fake", "ready": True, "private": True})
         return ai
     return use
 
@@ -229,6 +230,75 @@ def test_ai_search_can_be_stopped(client, ready):
     assert asked.wait(5)
     client.delete(f"/v1/ai/search/{search['id']}")
     assert finish(client, search)["state"] == "stopped" and ai.closed.is_set()
+
+
+def test_an_answer_follows_the_setting_for_starting_early(client, ready):
+    """It was paid for, so changing how early a click starts must not throw it away."""
+    ready(FakeAI(place(0, 0)))
+    finish(client, client.post("/v1/ai/search", json=SEARCH).json())
+    config.save("start_early_seconds", 0)
+    again = client.post("/v1/ai/search", json={**SEARCH, "cached_only": True}).json()["result"]["results"][0]
+    assert again["seek_to"] == int(again["start"]) > 0
+
+
+ALL = "/v1/ai/search/all"
+
+
+@pytest.fixture
+def three(client, conn, ready):
+    """Three transcribed videos of two channels, the first one the oldest."""
+    for n, channel in ((2, "Ann"), (3, "Bob")):
+        v = db.add_video(conn, "twitch", str(n))
+        db.update_video(conn, v, state="ready", duration_s=1000, channel=channel, published_at=f"2026-12-0{n}T00:00:00+00:00")
+        db.save_window(conn, v, 0, 1000, [spoken(50, "a dog walks by")], [], "fake")
+    return ready
+
+
+def test_ai_in_all_videos_asks_first(client, three):
+    ai = three(FakeAI(place(0, 0)))
+    first = client.post(ALL, json={"query": "pets"}).json()
+    assert first["searched"] == first["unread"] == 3 and first["tokens"] > 0 and not first["id"] and not ai.asked
+    done = finish(client, client.post(ALL, json={"query": "pets", "start": True}).json())
+    assert done["state"] == "done" and [v["id"] for v in done["result"]["videos"]] == ["3", "2", "1"] and done["done"] == 3
+    assert done["result"]["videos"][0]["results"][0]["summary"] == "about a dog" and ai.closed.is_set()
+    assert sum(user.startswith("Subject") for user in ai.asked) == 1  # the related words, once for all of them
+
+
+def test_ai_reads_no_video_twice(client, three):
+    ai = three(FakeAI(place(0, 0)))
+    ann = [{"site": "twitch", "channel": "Ann"}]
+    finish(client, client.post(ALL, json={"query": "pets", "channels": ann, "start": True}).json())
+    asked = len(ai.asked)
+    rest = client.post(ALL, json={"query": "pets"}).json()
+    assert rest["unread"] == 2 and [v["id"] for v in rest["result"]["videos"]] == ["2"]
+    nothing_left = client.post(ALL, json={"query": "pets", "channels": ann, "start": True}).json()
+    assert nothing_left["state"] == "done" and not nothing_left["id"] and len(ai.asked) == asked
+    # And the video itself knows the answer too.
+    assert client.post("/v1/ai/search", json={**SEARCH, "id": "2", "cached_only": True}).json()["state"] == "done"
+
+
+def test_ai_in_all_videos_keeps_what_it_found(client, three):
+    class Breaks(FakeAI):
+        def complete(self, system, user, answer):
+            if len(self.asked) == 2:
+                self.error = "No credit left."
+            return super().complete(system, user, answer)
+    three(Breaks(place(0, 0)))
+    done = finish(client, client.post(ALL, json={"query": "pets", "start": True}).json())
+    assert done["state"] == "done" and len(done["result"]["videos"]) == 1 and "2 of these videos" in done["result"]["notice"]
+    assert client.post(ALL, json={"query": "pets"}).json()["unread"] == 2
+
+
+def test_ai_in_all_videos_stops(client, three, monkeypatch):
+    asked = threading.Event()
+    ai = three(FakeAI(wait=asked))
+    search = client.post(ALL, json={"query": "pets", "start": True}).json()
+    assert asked.wait(5)
+    client.delete(f"/v1/ai/search/{search['id']}")
+    assert finish(client, search)["state"] == "stopped" and ai.closed.is_set()
+    monkeypatch.setattr(searches, "UNWATCHED", -1)  # the panel was closed
+    three(FakeAI(place(0, 0)))
+    assert finish(client, client.post(ALL, json={"query": "pets", "start": True}).json())["state"] == "stopped"
 
 
 def test_transcribing_makes_room_for_the_local_ai(client, fake, ready, monkeypatch):

@@ -40,9 +40,16 @@ input:not([type=checkbox], [type=radio]):focus { outline: none; border-color: va
 input[type=search]::-webkit-search-cancel-button { appearance: none; width: 20px; height: 20px; margin: 0 -2px 0 4px; border-radius: 6px; cursor: pointer; background: var(--cross); transition: background-color var(--quick); }
 input[type=search]::-webkit-search-cancel-button:hover { background: var(--cross-on) var(--line); }
 
-header { position: relative; padding: 12px 14px; }
+#drawings { position: absolute; }
+header { position: relative; padding: 14px 14px 12px; background: radial-gradient(120% 160% at 0 0, color-mix(in srgb, var(--accent), transparent 80%), transparent 62%); }
 header p { margin: 4px 0; }
-#title { font-weight: 600; overflow-wrap: anywhere; }
+#head { display: flex; align-items: center; gap: 12px; }
+#head > div { flex: 1; min-width: 0; }
+#mark, #mark svg { display: block; flex: none; width: 40px; height: 40px; }
+#mark svg:not(.logo) { filter: drop-shadow(0 2px 6px #0a5a8c80); }
+#title { font-size: 15px; font-weight: 650; line-height: 1.3; letter-spacing: -.005em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#head #info { margin: 2px 0 0; }
+#actions:has(:not([hidden])) { margin-top: 10px; }
 /* A thin line on the edge of the header, so nothing moves when it appears. */
 progress { appearance: none; position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; border: none; background: var(--line); overflow: hidden; }
 progress::-webkit-progress-bar { background: none; }
@@ -118,7 +125,6 @@ input[type=checkbox]::before { content: ""; position: absolute; top: 2px; left: 
 input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
 input[type=checkbox]:checked::before { transform: translateX(14px); }
 #searching { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0; }
-#step::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .summary { margin: 2px 4px 4px; }
 #whole { margin-top: 14px; }
@@ -166,16 +172,51 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 #all-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 #all-dates label { display: grid; color: var(--soft); font-size: 12px; }
 #all-dates input { width: 100%; min-width: 0; font-size: 13px; color: var(--text); }
-#all-label { margin: 10px 0 5px; color: var(--soft); font-size: 12px; }
-#all-channels { display: flex; flex-wrap: wrap; gap: 6px; max-height: 104px; padding: 1px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-#all-channels label { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 9px 3px 4px; border: 1px solid var(--line); border-radius: 99px; color: var(--soft); font-size: 12px; cursor: pointer; transition: background-color var(--quick), color var(--quick), border-color var(--quick); }
-#all-channels label:has(:disabled) { opacity: .5; border-style: dashed; cursor: default; }
-#all-channels label:not(:has(:disabled)):hover { color: var(--text); background: var(--hover); }
-#all-channels label:has(:checked) { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
-#all-channels label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-#all-channels input { position: absolute; opacity: 0; pointer-events: none; }
-#all-channels span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#all-channels .logo { width: 18px; height: 18px; padding: 3px; border-radius: 99px; }
+#all-filters { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; font-size: 13px; }
+#all-when { width: 100%; min-width: 0; background: var(--card); }
+#all-pick { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 6px 8px; }
+#all-pick::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 3px 3px 0; border: solid var(--soft); border-width: 0 1.7px 1.7px 0; transform: rotate(45deg); }
+#all-pick span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#all-pick.on { border-color: var(--accent); }
+/* Lies over what is below it, so nothing moves when it opens. */
+#all-picker { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; right: 0; padding: 8px 10px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--back); box-shadow: 0 10px 30px #0007; animation: appear .14s ease-out; }
+#all-picker .wide { margin: 0 0 6px; }
+#pick-list { padding: 0 6px 0 8px; overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+#pick-list .channel { cursor: pointer; }
+#pick-list .none > :not(input) { opacity: .5; }
+#pick-list .channel:has(:disabled), #pick-list :disabled { cursor: default; }
+#pick-list :disabled { opacity: .35; }
+#all-picker #pick-none { position: absolute; top: 92px; left: 10px; right: 10px; margin: 0; }
+#pick-end { display: flex; gap: 8px; margin-top: 8px; }
+#pick-end :last-child { margin-left: auto; }
+#all-dates { margin-top: 8px; }
+#all-ai { position: relative; overflow: hidden; }
+#all-ai-text { margin: 0 0 10px; }
+#all-ai-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+#all-stop { flex: none; }
+#step::before, #all-step::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
+#all-names { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.chip { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 10px 3px 4px; border-radius: 99px; color: var(--soft); font-size: 12px; }
+.chip:not(:has(svg)) { padding-left: 10px; }
+.chip:hover { color: var(--text); }
+.chip small { opacity: .7; font-variant-numeric: tabular-nums; }
+.chip[aria-pressed=true] { color: var(--on-accent); background-color: var(--accent); border-color: var(--accent); }
+.chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip .logo { width: 18px; height: 18px; padding: 3px; border-radius: 99px; }
+#scope { display: flex; align-items: center; justify-content: space-between; gap: 9px; margin: 6px 0 0; }
+#scope-what { min-width: 0; font-size: 13px; color: var(--soft); }
+#scope-what::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 1px; border-radius: 50%; background: var(--accent); }
+#scope-all { flex: none; padding: 5px 10px; font-size: 12px; }
+.platforms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 0 0 6px; }
+.platform { display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 4px 6px; border-radius: 99px; font-size: 12px; }
+.platform small { color: var(--soft); font-variant-numeric: tabular-nums; }
+.platform .logo { width: 18px; height: 18px; padding: 3px; border-radius: 99px; }
+.platform[aria-pressed=true] { border-color: color-mix(in srgb, var(--accent), transparent 35%); }
+.platform[aria-pressed=false] { background-color: transparent; border-style: dashed; color: var(--soft); }
+.platform[aria-pressed=false] > * { opacity: .45; }
+.nothing { padding: 18px 8px; text-align: center; overflow-wrap: anywhere; }
+#find-none { padding: 14px 8px; text-align: center; }
+#find-none p { overflow-wrap: anywhere; }
 #all-outcome { font-weight: 600; }
 .found { margin: 14px 0 18px; }
 .found .video { margin-bottom: 0; }

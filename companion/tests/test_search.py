@@ -6,7 +6,7 @@ def test_jumps_to_the_word_not_the_sentence(video, find):
     r = find(video(spoken(100, "well I was thinking about the gpu today")), "GPU")
     assert r["outcome"] == "found"
     assert r["results"][0]["start"] == 103
-    assert r["results"][0]["seek_to"] == 93
+    assert r["results"][0]["seek_to"] == 98
     assert r["results"][0]["quotes"][0]["start"] == 103
 
 

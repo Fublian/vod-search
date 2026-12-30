@@ -117,7 +117,15 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
 export interface Found extends VideoKey {
   title: string | null; channel: string | null; published: number | null; percent: number; exact: boolean; count: number; results: Result[];
 }
-export interface FoundAll { videos: Found[]; searched: number; unfinished: number; undated: number; waiting: number }
+export interface Searched { searched: number; unfinished: number; undated: number; waiting: number }
+export interface FoundAll extends Searched { videos: Found[] }
+/** An AI search in many videos. It says what it found so far. */
+export interface ManyState {
+  id: string; state: AISearch["state"]; step: string; result: { videos: Found[]; notice: string } | null;
+  done?: number; total?: number; left?: number | null; // videos, and seconds
+}
+/** unread: videos the AI did not read for this subject yet, tokens: about what that takes. */
+export interface ManyAbout extends Searched, ManyState { unread: number; tokens: number; ai: { label: string; ready: boolean; private: boolean } }
 export interface Where { channels: { site: string; channel: string }[]; since: number | null; until: number | null }
 
 export interface Channel { site: string; login: string; name: string; auto: boolean; error: string | null; checked_at: number | null; waiting: number }
@@ -128,7 +136,8 @@ export interface Channels { when_away: boolean; away_minutes: number; days: numb
   syncing: boolean; looking: boolean; full_screen: boolean; busy: boolean } // busy: with a video the user asked for
 
 /** One line in the list of videos. */
-export interface Item extends VideoKey { title: string | null; channel: string | null; state: State; live: boolean; duration: number | null; percent: number }
+export interface Item extends VideoKey { title: string | null; channel: string | null; state: State; live: boolean; duration: number | null; percent: number;
+  published: number | null; ended: number | null } // Unix times
 
 /** Asks without ever starting the companion. null means it is not running. */
 async function peek<T>(path: string, method = "GET", body?: unknown): Promise<T | null> {
@@ -151,6 +160,9 @@ const path = ({ site, id }: VideoKey) => `/v1/videos/${encodeURIComponent(site)}
 /** channel: for example "twitch/name" */
 export const getChannel = (channel: string) => call<{ live: boolean; id: string | null }>("GET", `/v1/channels/${channel}`);
 export const searchAll = (query: string, where: Where) => call<FoundAll>("POST", "/v1/search/all", { query, ...where });
+/** Without start it only says what is known, and what the rest would take. */
+export const askAll = (query: string, where: Where, start: boolean) => call<ManyAbout>("POST", "/v1/ai/search/all", { query, ...where, start });
+export const getAllSearch = (id: string) => call<ManyState>("GET", `/v1/ai/search/${id}`);
 export const peekChannels = () => peek<Channels>("/v1/channels");
 export const addChannel = (site: string, login: string) => call<Channels>("POST", "/v1/channels", { site, login });
 export const importChannels = (channels: { site: string; login: string; name: string }[]) =>

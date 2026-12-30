@@ -3,8 +3,8 @@ import type { AI, SearchResponse, Status, Video, VideoKey } from "./api.js";
 import { inUse, onChange, updateAI } from "./ai.js";
 import { card } from "./card.js";
 import { showChannels, updateChannels } from "./channels.js";
-import { $, clock, element, message, timeLeft } from "./dom.js";
-import { onGo, showSearchable } from "./everywhere.js";
+import { $, clock, element, message, picture, timeLeft } from "./dom.js";
+import { onGo, onSetUp, searchFor, showSearchable } from "./everywhere.js";
 import { updateSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
@@ -68,6 +68,16 @@ for (const input of document.querySelectorAll<HTMLInputElement>("input[name=part
     $("home-view").scrollTop = 0;
   };
 }
+
+/** From the Search tab, with the same question. */
+$("scope-all").onclick = () => {
+  part = "all";
+  document.querySelector<HTMLInputElement>("input[name=part][value=all]")!.checked = true;
+  openTab("home");
+  $("home-view").scrollTop = 0;
+  searchFor($<HTMLInputElement>("query").value.trim());
+};
+onSetUp(() => openTab("settings"));
 
 /** Without a video there is nothing to search: show what can be opened instead. Settings stay. */
 function showHome(url: string | undefined, on: boolean) {
@@ -158,7 +168,9 @@ function startWith(key: VideoKey | null, none: string) {
   $<HTMLInputElement>("query").value = "";
   $("title").textContent = "VOD Search";
   $("error").textContent = "";
-  $("info").textContent = key ? "Starting..." : none;
+  $("info").textContent = key ? "Starting..." : none || "Find the moment it was said";
+  const site = key?.site ?? channel?.split("/")[0];
+  $("mark").replaceChildren(site ? picture(`logo-${site}`, `logo ${site}`) : picture("mark-own"));
   showControls(null);
 }
 
@@ -254,7 +266,10 @@ const minutes = (seconds: number) => (seconds < 60 ? "less than a minute" : `${M
 
 function showControls(v: Video | null) {
   const working = v !== null && api.isWorking(v.state);
-  $("search").hidden = !hasText(v);
+  $("search").hidden = $("scope").hidden = !hasText(v);
+  if (v) {
+    $("scope-what").textContent = `Searches the ${v.live ? "live stream" : v.site === "youtube" ? "video" : "VOD"} on your screen`;
+  }
   showMode();
   $("search-empty").hidden = hasText(v);
   $("transcript-empty").hidden = hasText(v);
@@ -399,6 +414,8 @@ function showMode() {
   $("ai-note").textContent = !wanted ? "" : !active!.ready
     ? "AI finds a subject even if the word itself is never said. Install one on this PC, or use your own key."
     : active!.private ? "" : `Sends parts of the transcript to ${active!.label}.`;
+  $("find-none-note").textContent = "AI also finds a subject when other words were used. " + (!active?.ready ? "You can set one up first."
+    : active.private ? "Uses the graphics card for a few seconds." : `Sends parts of the transcript to ${active.label}.`);
 }
 
 for (const input of modeInputs) {
@@ -412,6 +429,14 @@ for (const input of modeInputs) {
     if (current && query) void runSearch(current, query, false, true);
   };
 }
+transcript.onAsk((query) => {
+  chosen = "ai"; // for now: the choice that is remembered stays
+  $<HTMLInputElement>("query").value = query;
+  openTab("search");
+  clearResults();
+  showMode();
+  if (ai && inUse(ai).ready) $<HTMLFormElement>("search").requestSubmit();
+});
 $("ai-setup-link").onclick = () => openTab("settings");
 onChange((next) => {
   ai = next;

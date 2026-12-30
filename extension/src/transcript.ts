@@ -14,6 +14,10 @@ let current = -1;
 let following = true;
 let onJump: (seconds: number) => void = () => {};
 
+let ask: (query: string) => void = () => {};
+/** For a subject that is not in the transcript with these words. */
+export const onAsk = (action: typeof ask) => { ask = action; };
+
 export let last = 0; // the newest segment we have, to ask only for what is new
 
 export function onLineClick(action: (seconds: number) => void) {
@@ -150,8 +154,11 @@ function find(text: string) {
   }
   if (words.length) $("find-count").textContent = count === 1 ? "1 match" : `${count} matches`;
   else countLines();
+  $("find-none").hidden = !words.length || count > 0 || !rows.length;
+  $("find-none-text").textContent = `Nobody says "${text.trim()}" in these words.`;
   showMatches(words.length > 0);
 }
+$("find-ask").onclick = () => ask(findText.value.trim());
 
 function highlight(row: Row | undefined, marked: string[]) {
   const span = row?.button.lastElementChild;

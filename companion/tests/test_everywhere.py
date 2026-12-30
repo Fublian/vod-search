@@ -51,6 +51,11 @@ def test_channels_and_dates(library):
     assert ids(find(library, since=day(10))) == ["4", "2"]
 
 
+def test_a_stream_counts_until_its_end(library):
+    db.update_video(library, db.find_video(library, "twitch", "2")["id"], duration_s=9 * 3600)
+    assert "2" in ids(find(library, since=day(10) + 8 * 3600)) and "2" not in ids(find(library, since=day(10) + 10 * 3600))
+
+
 def test_says_what_is_not_transcribed_yet(library):
     video_id = db.add_video(library, "twitch", "8")
     db.update_video(library, video_id, channel="Ann", published_at=datetime.fromtimestamp(day(20), timezone.utc).isoformat())

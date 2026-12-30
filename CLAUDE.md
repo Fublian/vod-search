@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work. New: search in all videos (channels, dates), channels that are transcribed automatically, Kick chat, copying a link. Importing followed channels worked for the user on Twitch (341 channels); YouTube and Kick are not confirmed yet.
+**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work, also automatic channels and Sync now (28 videos). New: AI search in all videos, period and channel filters, platform buttons. Importing followed channels worked for the user on Twitch (341 channels); on Kick it was repaired (its page moved to another address), YouTube is not confirmed yet.
 Left: test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -85,11 +85,16 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - During an advertisement the player shows the ad's time, so the panel does not jump then and says so.
 
 **Search in all videos** (`search/everywhere.py`, `everywhere.ts`)
-- Words and close spellings only: quick, and free. AI in many videos would cost money or graphics memory, so ask the user first.
-- Dates are those of the video, in the user's time zone; the last day is included. Videos without a date are left out and counted.
+- By words by default. The period starts at the last 24 hours, and the last choice is remembered.
+- A video belongs to a period when any part of it does, so a long stream that began before it counts (`ended`; the same rule is in `isIn` in the panel). Own dates are in the user's time zone; the last day is included. Videos without a date are left out and counted.
+- With AI (`Searches.start_many`): pressing Search only shows what is known and what the rest would take (videos, tokens or time). Reading starts with **Ask the AI**. One video after the other, the same search and the same stored answers as in the Search tab, so no video is read twice, also after Stop or with other filters.
+- It stops when the panel has not asked for 2 minutes, and after 3 videos in a row that failed. What was found stays.
+- Measured with the local 4B on 5 to 10-hour streams: 2 to 18 s a video, about 1 s for 1,000 tokens (`howLong`).
+- Nothing below may move when the channel picker opens: it lies over the page.
 
 **Channels** (`auto.py`, `presence.py`, `channels.ts`, `follows.ts`)
 - No channel is selected until the user does it. Importing only adds names.
+- The followed page may end up at another address of the same section (`INSIDE` in `follows.ts`). Another extension's pop-up (7TV on Kick) freezes the page; that time does not count.
 - Followed channels are read from the site's own page in the user's browser. Never read cookies or login tokens.
 - Automatic videos wait in `Jobs.later`, make room for everything the user asks for, and by default use the graphics card only when the user is away (no input for 10 minutes, nothing full-screen). `_watch_user` frees it within about a second; keep it that way, the user games on this PC. Captions need no graphics card, so those are read at any time.
 - **Sync now** (`Jobs.sync`) does what waits without waiting for the user to be away, newest first, until it is done. It still pauses for anything full-screen, and does not survive a restart. The Channels part shows what is going on (`auto.describe`, `situation` in `channels.ts`).

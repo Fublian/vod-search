@@ -8,7 +8,9 @@
 </head>
 <body>
   <!-- Logos: simple-icons 16.42.0 (CC0). They are trademarks of Twitch, YouTube and Kick. -->
-  <svg hidden>
+  <svg id="drawings" width="0" height="0" aria-hidden="true">
+    <defs><linearGradient id="mark-back" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43d3f5"/><stop offset=".55" stop-color="#1593c4"/><stop offset="1" stop-color="#0a5a8c"/></linearGradient></defs>
+    <symbol id="mark-own" viewBox="0 0 128 128"><rect x="3" y="3" width="122" height="122" rx="30" fill="url(#mark-back)"/><circle cx="56" cy="56" r="32" fill="#fff" fill-opacity=".16" stroke="#fff" stroke-width="10"/><path d="M81 81l21 21" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round"/><path d="M48 43.500v25L69 56z" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4 4 0 0 0-5.700-5.700l-1.500 1.500M14 10a4 4 0 0 0-6-.4l-3 3a4 4 0 0 0 5.700 5.700l1.500-1.500" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
     <symbol id="tick" viewBox="0 0 24 24"><path d="M5 12.500l4.500 4.500L19 7.500" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="logo-twitch" viewBox="0 0 24 24"><path d="M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z"/></symbol>
@@ -17,8 +19,13 @@
     <symbol id="bin" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13M10.5 11v5.5M13.5 11v5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
   <header>
-    <div id="title">VOD Search</div>
-    <p id="info"></p>
+    <div id="head">
+      <span id="mark"><svg aria-hidden="true"><use href="#mark-own"/></svg></span>
+      <div>
+        <div id="title">VOD Search</div>
+        <p id="info">Find the moment it was said</p>
+      </div>
+    </div>
     <progress id="progress" max="100" aria-label="Transcription progress" hidden></progress>
     <div id="actions">
       <button id="action" hidden></button>
@@ -82,14 +89,53 @@
         <input id="all-query" type="search" maxlength="200" placeholder="Who talked about...?" aria-label="Subject" required>
         <button id="all-button" class="primary">Search</button>
       </form>
-      <div id="all-dates">
+      <div class="switch" role="radiogroup" aria-label="How to search">
+        <label><input type="radio" name="all-mode" value="ai"> By meaning (AI)</label>
+        <label><input type="radio" name="all-mode" value="text" checked> By words</label>
+      </div>
+      <div id="all-filters">
+        <select id="all-when" aria-label="Period">
+          <option value="8">Last 8 hours</option>
+          <option value="24" selected>Last 24 hours</option>
+          <option value="48">Last 2 days</option>
+          <option value="120">Last 5 days</option>
+          <option value="168">Last week</option>
+          <option value="336">Last 2 weeks</option>
+          <option value="720">Last month</option>
+          <option value="any">Any time</option>
+          <option value="dates">Choose dates...</option>
+        </select>
+        <button id="all-pick" aria-expanded="false" aria-controls="all-picker"><span id="all-pick-text">All channels</span></button>
+        <div id="all-picker" role="group" aria-label="Which channels" hidden>
+          <div id="pick-platforms" class="platforms" role="group" aria-label="Platforms"></div>
+          <input id="pick-filter" class="wide" type="search" maxlength="100" placeholder="Find a channel" aria-label="Find a channel">
+          <div id="pick-list"></div>
+          <p id="pick-none" class="note nothing" role="status" hidden></p>
+          <div id="pick-end">
+            <button id="pick-shown">Select all</button>
+            <button id="pick-clear" title="Search all channels again">Clear</button>
+            <button id="pick-done" class="primary">Done</button>
+          </div>
+        </div>
+      </div>
+      <div id="all-dates" hidden>
         <label>From <input id="all-since" type="date"></label>
         <label>To <input id="all-until" type="date"></label>
       </div>
-      <p id="all-label">Channels with transcribed videos</p>
-      <div id="all-channels" role="group" aria-label="Only these channels"></div>
       <p id="all-where" class="note"></p>
+      <section id="all-ai" hidden>
+        <p id="all-ai-text" class="note"></p>
+        <div id="all-ai-row">
+          <button id="all-ask" class="primary"></button>
+          <span id="all-step" role="status" hidden></span>
+          <button id="all-stop" hidden>Stop</button>
+        </div>
+        <progress id="all-progress" max="100" aria-label="Videos the AI has read" hidden></progress>
+      </section>
+      <p id="all-notice" class="error"></p>
       <p id="all-outcome" role="status"></p>
+      <button id="all-longer" hidden>Search any time instead</button>
+      <div id="all-names" role="group" aria-label="Show only one channel" hidden></div>
       <div id="all-results"></div>
       <button id="all-more" hidden></button>
       <p id="all-coverage" class="note"></p>
@@ -123,14 +169,20 @@
       </details>
       <p id="channels-message" class="note" role="status"></p>
       <div id="channels" hidden>
+        <div id="channels-platforms" class="platforms" role="group" aria-label="Platforms"></div>
         <input id="channels-filter" class="wide" type="search" maxlength="100" placeholder="Filter channels" aria-label="Filter channels">
         <div id="channels-list"></div>
+        <p id="channels-none" class="note nothing" role="status" hidden></p>
       </div>
     </div>
   </main>
 
   <main id="search-view" role="tabpanel" aria-labelledby="tab-search">
     <p id="search-empty" class="note">You can search as soon as the first part of a video is transcribed.</p>
+    <div id="scope" hidden>
+      <span id="scope-what"></span>
+      <button id="scope-all" title="Search this subject in all transcribed videos">Search all videos</button>
+    </div>
     <form id="search" hidden>
       <input id="query" type="search" maxlength="200" placeholder="What was talked about?" aria-label="Subject" required>
       <button id="search-button" class="primary">Search</button>
@@ -182,6 +234,11 @@
       </div>
     </div>
     <div id="line-area">
+      <div id="find-none" hidden>
+        <p id="find-none-text"></p>
+        <button id="find-ask" class="primary">Try AI search</button>
+        <p id="find-none-note" class="note"></p>
+      </div>
       <div id="lines"></div>
       <p id="transcript-end" class="note"></p>
       <button id="follow" class="primary" hidden>Back to current line</button>

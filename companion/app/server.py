@@ -18,11 +18,11 @@ from .ai import providers
 from .ai.base import AIError
 from .ai.find import EXPAND, Terms
 from .ai.install import Installer
-from .ai.searches import Searches, cached
+from .ai.searches import Searches, answered, cached, newest_first
 from .chat import ChatDownloads
 from .jobs import Jobs
 from .pipeline import remove
-from .search.everywhere import search_all
+from .search.everywhere import choose, describe_choice, ended, published, search_all
 from .search.keyword import terms
 from .search.text import search
 from .sites import SITES
@@ -84,6 +84,10 @@ class SearchAllRequest(BaseModel):
     channels: list[SearchedChannel] = Field(default=[], max_length=1000)  # none means all
     since: float | None = None  # Unix times. until itself is no longer included
     until: float | None = None
+
+
+class AISearchAllRequest(SearchAllRequest):
+    start: bool = False  # otherwise only say what is known already, and what the rest would take
 
 
 class AISearchRequest(SearchRequest):
@@ -312,7 +316,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         conn = connection()
         try:
             return [{"site": v["site"], "id": v["site_id"], "title": v["title"], "channel": v["channel"], "state": visible_state(v),
-                     "live": bool(v["live"]), "duration": v["duration_s"], "percent": percent}
+                     "live": bool(v["live"]), "duration": v["duration_s"], "percent": percent, "published": published(v), "ended": ended(v)}
                     for v in conn.execute("SELECT * FROM videos ORDER BY id DESC").fetchall()
                     for percent in [db.coverage(conn, v)["percent"]] if percent or visible_state(v) != "waiting"]
         finally:
@@ -438,6 +442,24 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         if earlier or request.cached_only:
             return {"id": "", "state": "done" if earlier else "none", "step": "", "result": earlier}
         return searches.start(site, video_id, request.query, request.whole).describe()
+
+    @app.post("/v1/ai/search/all")
+    def ai_search_everywhere(request: AISearchAllRequest):
+        """The normal AI search in many videos, one by one. It takes long or costs money, so first without start."""
+        if not terms(request.query):
+            raise HTTPException(400, "Type a subject to search for")
+        conn = connection()
+        try:
+            videos, undated, waiting = choose(conn, [(c.site, c.channel) for c in request.channels], request.since, request.until)
+            found, unread, tokens = answered(conn, videos, request.query)
+        finally:
+            conn.close()
+        about = {**describe_choice(videos, undated, waiting), "unread": len(unread), "tokens": tokens, "ai": providers.describe_active()}
+        if not request.start or not unread:
+            return {**about, "id": "", "state": "done", "step": "", "result": {"videos": newest_first(found), "notice": ""}}
+        if not about["ai"]["ready"]:
+            raise HTTPException(409, "Set up an AI in Settings first")
+        return {**about, **searches.start_many(request.query, found, [(v["site"], v["site_id"]) for v in unread]).describe()}
 
     @app.get("/v1/ai/search/{search_id}")
     def ai_search_status(search_id: str):

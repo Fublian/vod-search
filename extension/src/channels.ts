@@ -3,9 +3,9 @@ import * as api from "./api.js";
 import type { Channel, Channels } from "./api.js";
 import { $, element, message, picture, timeLeft } from "./dom.js";
 import { readFollows } from "./follows.js";
+import { platformFilter, SITE_NAMES } from "./platforms.js";
 import { openVideo } from "./sites.js";
 
-const SITE_NAMES: Record<string, string> = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
 const list = $("channels-list");
 const idOf = (c: { site: string; login: string }) => `${c.site}/${c.login}`;
 let order: string[] = []; // stays the same while the list is open, so nothing moves under the pointer
@@ -48,6 +48,7 @@ function draw(next: Channels | null) {
   if (!order.length) order = [...all].sort((a, b) => Number(b.auto) - Number(a.auto)).map(idOf);
   const added = all.map(idOf).filter((id) => !order.includes(id));
   order = [...added, ...order];
+  platforms.count(all.map((c) => c.site));
   const byId = new Map(all.map((c) => [idOf(c), c]));
   const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(".channel")?.dataset.id;
   list.replaceChildren(...order.flatMap((id) => (byId.has(id) ? [row(byId.get(id)!)] : [])));
@@ -170,11 +171,17 @@ async function change(button: HTMLButtonElement | HTMLInputElement, work: () => 
 
 const box = $<HTMLInputElement>("channels-filter");
 box.oninput = filter;
+const platforms = platformFilter("channels-platforms", filter);
 function filter() {
   const text = box.value.trim().toLowerCase();
+  let left = 0;
   for (const line of list.children as HTMLCollectionOf<HTMLElement>) {
-    line.hidden = !`${line.dataset.id} ${line.querySelector("b")!.textContent}`.toLowerCase().includes(text);
+    line.hidden = !platforms.has(line.dataset.id!.split("/")[0]!)
+      || !`${line.dataset.id} ${line.querySelector("b")!.textContent}`.toLowerCase().includes(text);
+    if (!line.hidden) left++;
   }
+  $("channels-none").hidden = left > 0;
+  $("channels-none").textContent = platforms.nothing(box.value.trim());
 }
 
 // ---------- adding ----------
@@ -204,7 +211,7 @@ $("channel-add").onsubmit = (event) => {
 for (const button of $("follows").querySelectorAll("button")) {
   button.onclick = () => void change(button, async () => {
     const site = button.dataset.site!, called = SITE_NAMES[site]!;
-    say(`Reading the channels you follow on ${called}...`);
+    say(`Reading the channels you follow on ${called}... If that page shows a message, close it first.`);
     const found = await readFollows(site);
     if (found === "login") throw new Error(`${called} did not show the channels you follow. Log in there, then try again.`);
     if (!found.length) throw new Error(`No channels were found on that page. Are you logged in to ${called}, and do you follow anyone?`);

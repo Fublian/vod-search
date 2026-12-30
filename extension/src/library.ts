@@ -14,7 +14,7 @@ let shown = ""; // to leave the list alone when nothing has changed
 export async function showLibrary() {
   const known = (await chrome.storage.local.get("library")).library as Item[] | undefined;
   if (known) draw(known);
-  await updateLibrary(!known);
+  await updateLibrary(!known?.every((v) => "published" in v)); // a list from before we kept the dates
 }
 
 /** start: also when the companion is not running. Otherwise the remembered list stays. */
