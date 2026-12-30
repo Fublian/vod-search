@@ -173,8 +173,10 @@ def reading(conn, video_id) -> int:
     return int(letters * TOKENS_PER_LETTER * min(1, PASSAGES * (PASSAGE + 2 * MARGIN) / max(1, last - first)))
 
 
-def find(conn, video, query, settings, embedder, provider, whole=False, step=lambda text: None, extra=None) -> list[dict]:
-    """step(text) tells the user what is happening, and may raise to stop. extra: related words, if they are known."""
+def find(conn, video, query, settings, embedder, provider, whole=False, step=lambda text: None, extra=None,
+         read=lambda fraction: None) -> list[dict]:
+    """step(text) tells the user what is happening, and may raise to stop. extra: related words, if they are known.
+    read(fraction): how much of what it reads in this video is done."""
     lines = all_lines(conn, video["id"])
     if whole:
         indexes = list(range(len(lines)))
@@ -188,4 +190,5 @@ def find(conn, video, query, settings, embedder, provider, whole=False, step=lam
     for number, part in enumerate(to_read, 1):
         step(f"Reading part {number} of {len(to_read)}" if len(to_read) > 1 else "Reading the passages")
         places += judge(provider, query, lines, part)
+        read(number / len(to_read))
     return as_results(places, lines, settings, query, embedder)

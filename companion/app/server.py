@@ -94,6 +94,7 @@ class SearchAllRequest(BaseModel):
 
 
 class AISearchAllRequest(SearchAllRequest):
+    query: str = Field(default="", max_length=200)  # empty: only what it would take
     start: bool = False  # otherwise only say what is known already, and what the rest would take
 
 
@@ -452,8 +453,8 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
 
     @app.post("/v1/ai/search/all")
     def ai_search_everywhere(request: AISearchAllRequest):
-        """The normal AI search in many videos, one by one. It takes long or costs money, so first without start."""
-        if not terms(request.query):
+        """The normal AI search in many videos, one by one. It takes long or costs money, so without start it only says so."""
+        if (request.query or request.start) and not terms(request.query):
             raise HTTPException(400, "Type a subject to search for")
         conn = connection()
         try:

@@ -32,6 +32,7 @@ class Search:
         self.provider = None
         self.done, self.total = 0, 1  # videos
         self.reading = None  # which one
+        self.part = 0  # of that one, from 0 to 1
         self.began = None
         self.asked_at = time.monotonic()
 
@@ -44,7 +45,7 @@ class Search:
     def describe(self):
         return {"id": self.id, "state": self.state, "step": self.step, "result": self.result,
                 "done": self.done, "total": self.total, "left": self.left(),
-                "reading": self.reading}
+                "reading": self.reading, "fraction": (self.done + self.part) / self.total}
 
 
 def cache_key(conn, video, query, whole) -> str:
@@ -191,12 +192,14 @@ class Searches:
             mine.began, in_a_row = time.monotonic(), 0
             for number, (site, site_id) in enumerate(unread, 1):
                 watched(f"Reading video {number} of {mine.total}")
+                mine.part = 0
                 video = db.find_video(conn, site, site_id)
                 if video:  # not deleted in the meantime
                     mine.reading = {"title": video["title"], "channel": video["channel"], "site": site}
                     try:
                         key = cache_key(conn, video, query, False)
-                        places = find(conn, video, query, settings, embedder, provider, step=lambda text: watched(mine.step), extra=extra)
+                        places = find(conn, video, query, settings, embedder, provider, step=lambda text: watched(mine.step), extra=extra,
+                                      read=lambda fraction: setattr(mine, "part", fraction))
                         answer = combine(search(conn, video, query, settings, embedder), places, False, conn, video)
                         remember(conn, video, key, answer)
                         in_a_row = 0
@@ -208,7 +211,7 @@ class Searches:
                         failed.append(video["id"])
                         if mine.stopping or in_a_row == IN_A_ROW:
                             raise
-                mine.done = number
+                mine.part, mine.done = 0, number
 
         try:
             self._with_ai(mine, step, work)

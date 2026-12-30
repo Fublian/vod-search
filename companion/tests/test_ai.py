@@ -256,10 +256,12 @@ def three(client, conn, ready):
 
 def test_ai_in_all_videos_asks_first(client, three):
     ai = three(FakeAI(place(0, 0)))
+    before = client.post(ALL, json={}).json()  # what it takes, before there is a question
+    assert before["tokens"] > 0 and not before["id"] and client.post(ALL, json={"start": True}).status_code == 400
     first = client.post(ALL, json={"query": "pets"}).json()
     assert first["searched"] == first["unread"] == 3 and first["tokens"] > 0 and not first["id"] and not ai.asked
     done = finish(client, client.post(ALL, json={"query": "pets", "start": True}).json())
-    assert done["state"] == "done" and [v["id"] for v in done["result"]["videos"]] == ["3", "2", "1"] and done["done"] == 3
+    assert done["state"] == "done" and [v["id"] for v in done["result"]["videos"]] == ["3", "2", "1"] and done["done"] == 3 and done["fraction"] == 1
     assert done["result"]["videos"][0]["results"][0]["summary"] == "about a dog" and ai.closed.is_set()
     assert sum(user.startswith("Subject") for user in ai.asked) == 1  # the related words, once for all of them
 

@@ -123,6 +123,7 @@ export interface FoundAll extends Searched { videos: Found[] }
 export interface ManyState {
   id: string; state: AISearch["state"]; step: string; result: { videos: Found[]; notice: string } | null;
   done?: number; total?: number; left?: number | null; // videos, and seconds
+  fraction?: number; // of everything
   reading?: { title: string | null; channel: string | null } | null;
 }
 /** unread: videos the AI did not read for this subject yet, tokens: about what that takes. */
@@ -165,6 +166,8 @@ export const getChannel = (channel: string) => call<{ live: boolean; id: string 
 export const searchAll = (query: string, where: Where) => call<FoundAll>("POST", "/v1/search/all", { query, ...where });
 /** Without start it only says what is known, and what the rest would take. */
 export const askAll = (query: string, where: Where, start: boolean) => call<ManyAbout>("POST", "/v1/ai/search/all", { query, ...where, start });
+/** What a search in these videos takes, before there is a question. Never starts the companion. */
+export const peekCost = (where: Where) => peek<ManyAbout>("/v1/ai/search/all", "POST", { ...where, start: false });
 export const getAllSearch = (id: string) => call<ManyState>("GET", `/v1/ai/search/${id}`);
 export const peekChannels = () => peek<Channels>("/v1/channels");
 export const addChannel = (site: string, login: string) => call<Channels>("POST", "/v1/channels", { site, login });

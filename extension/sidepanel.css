@@ -201,6 +201,7 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 #pick-end { display: flex; gap: 8px; margin-top: 8px; }
 #pick-end :last-child { margin-left: auto; }
 #all-dates { margin-top: 8px; }
+#all-where, #all-cost { margin: 6px 0; }
 #all-ai { position: relative; overflow: hidden; }
 #all-ai-text { margin: 4px 0 10px; min-height: 2.9em; overflow-wrap: anywhere; }
 #all-ai-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }

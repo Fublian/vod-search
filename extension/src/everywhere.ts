@@ -88,6 +88,27 @@ function describe() {
   $("all-where").textContent = !items.some((v) => v.percent) ? "You can search here as soon as a video has been transcribed."
     : !here.length ? "No transcribed videos of these channels in this period."
     : `Searches ${many(here.length, "transcribed video")} of ${many(new Set(here.map(who)).size, "channel")}.`;
+  void describeCost(here.length);
+}
+
+/** With AI: what pressing Search will take. It is always in view before that, because it costs time or money. */
+let costOf = "";
+async function describeCost(videos: number) {
+  const now = JSON.stringify([mode, videos, when.value, since.value, until.value, [...chosen.keys()]]);
+  if (now === costOf) return;
+  costOf = now;
+  const about = mode === "ai" && videos ? await api.peekCost({ channels: [...chosen.values()], ...period() }) : null;
+  const text = about?.ai.ready ? await cost(about) : "";
+  if (now !== costOf) return;
+  $("all-cost").textContent = text;
+  if (mode === "ai" && videos && !about) costOf = ""; // the companion is not running yet, so ask again later
+}
+
+async function cost({ ai, tokens, unread }: api.ManyAbout): Promise<string> {
+  if (ai.private) return `The AI reads the most likely parts one by one. Takes ${howLong(6 + tokens / 1000)} and uses the graphics card.`;
+  const speed = (await speeds())[ai.label];
+  return `The AI reads the most likely parts one by one: about ${(Math.ceil(tokens / 1000) * 1000).toLocaleString("en")} tokens to ${ai.label}, which may charge you for it.`
+    + (speed ? ` Takes ${howLong(speed * unread)}.` : "");
 }
 
 /** Those with something in this period first, then the others, then what is switched on but not transcribed yet. */
@@ -182,7 +203,7 @@ document.addEventListener("keydown", (e) => { // not on the picker: a button tha
   pickButton.focus();
 });
 
-/** The same question again with other choices. With AI this only shows what is known already. */
+/** The same question again with other choices. With AI this only shows what is known already: reading more takes a click. */
 function changed() {
   describe();
   if (asked) void search(asked);
@@ -206,10 +227,10 @@ const field = $<HTMLInputElement>("all-query");
 $("all-search").onsubmit = (event) => {
   event.preventDefault();
   const query = field.value.trim();
-  if (query) void search(query);
+  if (query) void search(query, true);
 };
 
-/** The question of the Search tab, in all videos. */
+/** The question of the Search tab, in all videos. What it costs was not in view there, so the AI does not start yet. */
 export function searchFor(query: string) {
   field.value = query;
   if (query) void remembered.then(() => search(query));
@@ -225,11 +246,13 @@ function clear() {
   only = "";
   allNames = false;
   $("all-outcome").textContent = $("all-coverage").textContent = $("all-notice").textContent = "";
+  working(false);
   $("all-ai").hidden = $("all-longer").hidden = true;
   draw();
 }
 
-async function search(query: string) {
+/** start: the user pressed Search, so with AI the reading starts right away. */
+async function search(query: string, start = false) {
   clear();
   const mine = searches;
   asked = query;
@@ -241,7 +264,7 @@ async function search(query: string) {
   const where = { channels: [...chosen.values()], ...at };
   $("all-outcome").textContent = "Searching...";
   try {
-    if (mode === "ai") return await known(mine, query, where);
+    if (mode === "ai") return await known(mine, query, where, start);
     const answer = await api.searchAll(query, where);
     if (mine !== searches) return;
     show(answer.videos);
@@ -272,8 +295,8 @@ function cover(about: Searched, how: string) {
 
 // ---------- with AI ----------
 
-/** What the AI answered before, and what asking about the other videos would take. Nothing is started. */
-async function known(mine: number, query: string, where: Where) {
+/** What the AI answered before. The other videos are read now if start is true, and otherwise after a click. */
+async function known(mine: number, query: string, where: Where, start = false) {
   const about = await api.askAll(query, where, false);
   if (mine !== searches) return;
   show(about.result!.videos);
@@ -286,19 +309,18 @@ async function known(mine: number, query: string, where: Where) {
   $("all-ai").hidden = !about.unread;
   if (!about.unread) return;
 
-  const { label, ready, private: here } = about.ai, start = $<HTMLButtonElement>("all-ask");
-  const speed = await speeds();
+  const { ready } = about.ai, button = $<HTMLButtonElement>("all-ask");
+  if (start && ready) return ask(mine, query, where);
+  const text = await cost(about);
   if (mine !== searches) return;
   working(false);
-  const time = here ? howLong(6 + about.tokens / 1000) : speed[label] ? howLong(speed[label] * about.unread) : "";
-  $("all-step").textContent = !ready ? "No AI yet" : read ? `${many(about.unread, "video")} left to read` : `Ready to read ${many(about.unread, "video")}`;
-  $("all-left").textContent = ready && time ? `Takes ${time}` : "";
+  $("all-cost").hidden = true; // the card says it
+  $("all-step").textContent = !ready ? "No AI yet" : read ? `${many(about.unread, "video")} not read yet` : `Search ${many(about.unread, "video")} with AI?`;
+  $("all-left").textContent = "";
   $("all-ai-text").textContent = !ready ? "AI finds a subject even if the word itself is never said. Install one on this PC, or use your own key."
-    : "Nothing has started yet. The AI reads the most likely parts of each video, one by one. "
-      + (here ? "It uses the graphics card." : `Sends about ${(Math.ceil(about.tokens / 1000) * 1000).toLocaleString("en")} tokens to ${label}, which may charge you for it.`)
-      + (about.unread > 10 ? " For less, choose a shorter period or fewer channels." : "");
-  start.textContent = ready ? "Start AI search" : "Set up AI";
-  start.onclick = () => (ready ? void ask(mine, query, where) : setUp());
+    : text;
+  button.textContent = !ready ? "Set up AI" : read ? "Continue" : "Start AI search";
+  button.onclick = () => (ready ? void ask(mine, query, where) : setUp());
 }
 
 /** Seconds a video took the last time, for each AI that is not on this PC. For that one we measured it: a second for 1,000 tokens, and a few to start. */
@@ -312,11 +334,13 @@ function working(on: boolean) {
   $("all-ask").hidden = on;
   $("all-ai").classList.toggle("working", on);
   $("all-stop").hidden = $("all-progress").hidden = !on;
+  $("all-cost").hidden = on;
   $<HTMLButtonElement>("all-stop").disabled = false;
 }
 
 async function ask(mine: number, query: string, where: Where) {
   working(true);
+  $("all-outcome").textContent = found.length ? `Found in ${many(found.length, "video")} so far` : "Nothing found yet";
   $("all-step").textContent = "Starting";
   $("all-left").textContent = $("all-ai-text").textContent = "";
   $("all-progress").removeAttribute("value"); // moves, until the first video is done
@@ -331,16 +355,16 @@ async function ask(mine: number, query: string, where: Where) {
         return;
       }
       running = search.id;
-      const done = search.done ?? 0, total = search.total ?? 1;
+      const part = 100 * (search.fraction ?? 0), seconds = Math.round((Date.now() - began) / 1000);
       $("all-step").textContent = search.step;
-      $("all-left").textContent = done ? `${Math.round(100 * done / total)}%${timeLeft(search.left)}` : "";
-      if (done) $<HTMLProgressElement>("all-progress").value = 100 * done / total;
+      $("all-left").textContent = search.done ? `${Math.floor(part)}%${timeLeft(search.left)}` : `${seconds} s so far`; // always something that moves
+      if (part) $<HTMLProgressElement>("all-progress").value = part;
       const { title, channel } = search.reading ?? {};
       $("all-ai-text").textContent = title ? [channel, title].filter(Boolean).join(": ") : "";
       $("all-ai-text").title = title ?? "";
       if (search.result) {
         show(search.result.videos);
-        $("all-outcome").textContent = found.length ? `Found in ${many(found.length, "video")} so far` : "";
+        $("all-outcome").textContent = found.length ? `Found in ${many(found.length, "video")} so far` : "Nothing found yet";
       }
       await new Promise((r) => setTimeout(r, 700));
       search = await api.getAllSearch(search.id);
