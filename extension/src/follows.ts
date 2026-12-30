@@ -32,7 +32,8 @@ async function read(site: string, inside: string): Promise<Follow[] | "login"> {
       const path = decodeURIComponent(new URL(a.href).pathname).replace(/\/$/, "");
       const login = path.match(site === "youtube" ? /^\/(?:channel\/)?(@[^/]+|UC[\w-]{22})$/ : /^\/([A-Za-z0-9_-]{1,40})$/)?.[1];
       if (!login || notChannels.includes(login.toLowerCase())) continue;
-      const own = a.closest("ytd-channel-renderer")?.querySelector("ytd-channel-name #text, #channel-title")?.textContent?.trim();
+      // Not #channel-title around it: that holds the name twice, with a lot of space.
+      const own = a.closest("ytd-channel-renderer")?.querySelector("ytd-channel-name #text")?.textContent?.trim().replace(/\s+/g, " ").slice(0, 100);
       const text = a.textContent?.trim() ?? "";
       // Behind the name there may be more, such as the number of followers.
       const name = own || (text.toLowerCase().startsWith(login.toLowerCase()) ? text.slice(0, login.length) : "");

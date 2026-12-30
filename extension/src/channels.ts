@@ -1,6 +1,6 @@
 /** Channels: those the user follows or added. New videos of the selected ones are transcribed automatically. */
 import * as api from "./api.js";
-import type { Channel, Channels } from "./api.js";
+import type { Channel, Channels, Doing } from "./api.js";
 import { $, element, message, picture, timeLeft } from "./dom.js";
 import { readFollows } from "./follows.js";
 import { platformFilter, SITE_NAMES } from "./platforms.js";
@@ -68,10 +68,7 @@ function work(seconds: number): string {
 function situation(now: Channels, on: Channel[]): [title: string, text: string] {
   const { current, waiting } = now;
   const all = `${videos(waiting)} waiting`, inTotal = `This takes ${work(now.left)} in total.`;
-  if (current) {
-    const doing = current.state === "downloading" ? "Downloading" : "Transcribing";
-    return [current.title ?? "", `${doing}: ${current.channel ?? ""}, ${current.percent}%${timeLeft(current.left)}. ${waiting ? `Then ${waiting} more video${waiting === 1 ? "" : "s"}, ${work(now.left)} in total.` : "This is the last one."}`];
-  }
+  if (current) return [`${videos(waiting + 1)} to do`, waiting ? `Takes ${work(now.left)} in total.` : "This is the last one."];
   if (now.full_screen) return ["Paused", `Something is full-screen, maybe a game, so the graphics card is left alone. It goes on after that. ${all}.`];
   if (waiting && now.busy) return [all, "The video you asked for goes first."];
   if (waiting && now.syncing) return ["Starting...", `${all}. ${inTotal}`];
@@ -82,7 +79,6 @@ function situation(now: Channels, on: Channel[]): [title: string, text: string] 
   return ["Everything is up to date", `${on.length} channel${on.length === 1 ? " is" : "s are"} switched on.${looked ? ` Looked for new videos ${ago(looked)}.` : ""}`];
 }
 
-let listed = "";
 function drawSync(next: Channels | null, on: Channel[]) {
   $("sync").hidden = !next?.channels.length;
   if (!next) return;
@@ -96,20 +92,47 @@ function drawSync(next: Channels | null, on: Channel[]) {
   button.onclick = () => void change(button, () => api.sync(!next.syncing));
   const bar = $<HTMLProgressElement>("sync-progress");
   bar.hidden = !next.current && !(next.syncing && !next.full_screen);
-  if (next.current) bar.value = next.current.percent;
+  if (next.current) bar.value = next.current.percent ?? 0;
   else bar.removeAttribute("value");
-  const waiting = next.videos ?? [], now = JSON.stringify(waiting);
-  $("sync-waiting").hidden = !waiting.length;
-  $("sync-waiting").querySelector("summary")!.textContent = `Show the videos that wait (${next.waiting})`;
-  if (now === listed) return;
-  listed = now;
-  $("sync-list").replaceChildren(...waiting.map((v) => {
-    const open = element("button", "open");
-    open.append(element("b", "", v.title ?? v.id), element("small", "", v.channel ?? ""));
-    open.title = "Open this video";
-    open.onclick = () => void openVideo(v);
-    return open;
-  }));
+  // The one being done is always in view. Between two videos the next one is there already, so nothing moves.
+  const [first, ...rest] = [...(next.current ? [next.current] : []), ...(next.videos ?? [])];
+  const more = next.waiting - (next.current ? 0 : 1);
+  $("sync-now").hidden = !first;
+  if (first) fill($("sync-now"), [first]);
+  $("sync-waiting").hidden = !rest.length;
+  $("sync-waiting").querySelector("summary")!.textContent = `Show ${more} more`;
+  fill($("sync-list"), rest);
+}
+
+/** Rows stay the same elements while a video is in the list, so the rings move smoothly. */
+function fill(box: HTMLElement, wanted: Doing[]) {
+  const old = new Map([...box.children].map((e) => [(e as HTMLElement).dataset.id, e as HTMLElement]));
+  const rows = wanted.map((v) => {
+    const made = old.get(`${v.site}/${v.id}`) ?? doingRow(v);
+    showProgress(made, v);
+    return made;
+  });
+  rows.forEach((e, i) => { if (box.children[i] !== e) box.insertBefore(e, box.children[i] ?? null); });
+  while (box.children.length > rows.length) box.lastElementChild!.remove();
+}
+
+function doingRow(v: Doing): HTMLElement {
+  const open = element("button", "open doing"), text = element("span"), ring = element("i", "ring");
+  open.dataset.id = `${v.site}/${v.id}`;
+  text.append(element("b", "", v.title ?? v.id), element("small"));
+  ring.append(picture(`logo-${v.site}`, `logo ${v.site}`));
+  open.append(text, element("span", "percent"), ring);
+  open.title = `Open "${v.title ?? v.id}"`;
+  open.onclick = () => void openVideo(v);
+  return open;
+}
+
+function showProgress(row: HTMLElement, v: Doing) {
+  const doing = v.state === "downloading" ? "downloading" : v.state === "transcribing" ? "transcribing" : "";
+  row.className = `open doing ${doing}`;
+  row.querySelector("small")!.textContent = [v.channel, doing ? `${doing}${timeLeft(v.left)}` : "waiting"].filter(Boolean).join(", ");
+  row.querySelector(".percent")!.textContent = doing ? `${v.percent ?? 0}%` : "";
+  row.querySelector<HTMLElement>(".ring")!.style.setProperty("--done", String(doing ? v.percent ?? 0 : 0));
 }
 
 function ago(time: number): string {
@@ -202,6 +225,7 @@ $("channel-add").onsubmit = (event) => {
     say(`Asking ${SITE_NAMES[site]}...`);
     const next = await api.addChannel(site, loginFrom(site, field.value));
     field.value = "";
+    platforms.show(site);
     say("Added at the top of the list. Switch it on to transcribe its new videos.");
     box.value = "";
     return next;
@@ -216,6 +240,7 @@ for (const button of $("follows").querySelectorAll("button")) {
     if (found === "login") throw new Error(`${called} did not show the channels you follow. Log in there, then try again.`);
     if (!found.length) throw new Error(`No channels were found on that page. Are you logged in to ${called}, and do you follow anyone?`);
     const next = await api.importChannels(found.map((f) => ({ site, ...f })));
+    platforms.show(site);
     say(`Found ${found.length} channel${found.length === 1 ? "" : "s"} you follow, ${next.added ? `${next.added} new` : "all already in the list"}. Switch on the ones you want.`);
     return next;
   });

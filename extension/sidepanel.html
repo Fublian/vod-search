@@ -32,7 +32,7 @@
       <button id="open-vod" title="On the VOD's page, the chat follows the video" hidden>Open the VOD</button>
     </div>
     <label id="keep-up" class="setting" hidden>
-      <span>Keep up with the stream</span><input type="checkbox">
+      <span>Automatic transcription</span><input type="checkbox">
       <small id="keep-up-note"></small>
     </label>
     <p id="error" class="error" role="alert"></p>
@@ -124,12 +124,12 @@
       </div>
       <p id="all-where" class="note"></p>
       <section id="all-ai" hidden>
-        <p id="all-ai-text" class="note"></p>
         <div id="all-ai-row">
-          <button id="all-ask" class="primary"></button>
-          <span id="all-step" role="status" hidden></span>
+          <div><b id="all-step" role="status"></b><span id="all-left" class="note"></span></div>
           <button id="all-stop" hidden>Stop</button>
         </div>
+        <p id="all-ai-text" class="note"></p>
+        <button id="all-ask" class="primary"></button>
         <progress id="all-progress" max="100" aria-label="Videos the AI has read" hidden></progress>
       </section>
       <p id="all-notice" class="error"></p>
@@ -146,6 +146,7 @@
       <section id="sync" role="status">
         <div id="sync-top"><b id="sync-title"></b><button id="sync-button" class="primary">Sync now</button></div>
         <p id="sync-text" class="note"></p>
+        <div id="sync-now" hidden></div>
         <details id="sync-waiting" hidden><summary></summary><div id="sync-list"></div></details>
         <progress id="sync-progress" max="100" aria-label="Progress of this video" hidden></progress>
       </section>

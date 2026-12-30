@@ -3,7 +3,7 @@
 Chrome side panel that finds where a subject is spoken about in a video and jumps there.
 Full design: [VOD-SEARCH-DESIGN.md](VOD-SEARCH-DESIGN.md). Read the relevant section before working on a part.
 
-**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work, also automatic channels and Sync now (28 videos). New: AI search in all videos, period and channel filters, platform buttons. Importing followed channels worked for the user on Twitch (341 channels); on Kick it was repaired (its page moved to another address), YouTube is not confirmed yet.
+**Current state:** Phases 1 to 4 are built: Twitch, YouTube and Kick, videos and live streams; the user tried these and they work, also automatic channels and Sync now (28 videos). New: AI search in all videos, period and channel filters, platform buttons. Importing followed channels worked for the user on Twitch (341 channels) and Kick; on YouTube it was repaired (names were read twice, so one was too long), not confirmed yet.
 Left: test subjects the user remembers (the current ones were picked from the transcripts). The Parakeet benchmark was skipped.
 Phase 0 is done (throwaway code in `phase0/`, results below).
 Work on one phase at a time. Do not start the next one until the user has reported results.
@@ -44,6 +44,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - The launcher replies to one message and exits. Only protocol bytes may go to stdout.
 
 **Panel look**
+- The icons in `extension/*.png` are drawn by a script: look at every size after drawing them. The one of 16 pixels has no play mark, because that blurs.
 - Our own colours: aqua on blue-grey. Purple, red and green belong to Twitch, YouTube and Kick; orange means the graphics card is in use. All colours are at the top of `sidepanel.css`; the badge has its own in `background.ts`.
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
 - On pages without a video, the panel shows only the Videos and Settings tabs, and does not start the companion. The Videos tab is on every page; its list is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
@@ -87,7 +88,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 **Search in all videos** (`search/everywhere.py`, `everywhere.ts`)
 - By words by default. The period starts at the last 24 hours, and the last choice is remembered.
 - A video belongs to a period when any part of it does, so a long stream that began before it counts (`ended`; the same rule is in `isIn` in the panel). Own dates are in the user's time zone; the last day is included. Videos without a date are left out and counted.
-- With AI (`Searches.start_many`): pressing Search only shows what is known and what the rest would take (videos, tokens or time). Reading starts with **Ask the AI**. One video after the other, the same search and the same stored answers as in the Search tab, so no video is read twice, also after Stop or with other filters.
+- With AI (`Searches.start_many`): pressing Search only shows what is known and what the rest would take (videos, tokens or time). Reading starts with **Start AI search**, and then shows which video is being read, how many are done and the time left. How long another company's AI takes is only known after the first time (`aiSpeeds`). One video after the other, the same search and the same stored answers as in the Search tab, so no video is read twice, also after Stop or with other filters.
 - It stops when the panel has not asked for 2 minutes, and after 3 videos in a row that failed. What was found stays.
 - Measured with the local 4B on 5 to 10-hour streams: 2 to 18 s a video, about 1 s for 1,000 tokens (`howLong`).
 - Nothing below may move when the channel picker opens: it lies over the page.
@@ -103,7 +104,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - No notifications for automatic videos.
 
 **Live streams, all sites**
-- New parts are added when the user presses **Get the newest part**, or by **Keep up with the stream** (off by default). Keep up lives in memory only (`Jobs.following`) and stops when the stream ends, after 3 failures, after `live_hours`, or when the stream is no longer open in a browser tab: `background.ts` says every 30 s that it is. Never make it survive a restart.
+- New parts are added when the user presses **Get the newest part**, or by **Automatic transcription** (off by default; `keep_up` in the code). It lives in memory only (`Jobs.following`) and stops when the stream ends, after 3 failures, after `live_hours`, or when the stream is no longer open in a browser tab: `background.ts` says every 30 s that it is. Never make it survive a restart.
 
 **Live YouTube** (`sites/youtube.py`)
 - Audio comes in numbered pieces (`&sq=N`) through yt-dlp's `live_from_start` formats. They are not exactly as long as YouTube says, so times are read from inside the pieces. Checked: 0 ms off.

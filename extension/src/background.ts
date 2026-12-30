@@ -45,7 +45,7 @@ async function badge(text: string, color: string, title: string) {
 
 /** When nothing is going on right now. */
 async function restBadge() {
-  if ((await followed()).length) return badge("LIVE", "#0b566f", "VOD Search: keeping up with a live stream");
+  if ((await followed()).length) return badge("LIVE", "#0b566f", "VOD Search: transcribing a live stream automatically");
   await chrome.action.setBadgeText({ text: "" });
   await chrome.action.setTitle({ title: "VOD Search" });
 }
@@ -122,7 +122,7 @@ async function checkFollowed() {
     if (!reply && open) continue; // no answer; try again
     await setFollowed((await followed()).filter((other) => !same(other, f)));
     const v = open ? await peekVideo(f) : null; // it ended by itself
-    if (v) notify(`${v.site}/${v.id}`, v.state === "ready" || !v.live ? "The stream has ended" : "No longer keeping up with this stream", v.title ?? "");
+    if (v) notify(`${v.site}/${v.id}`, v.state === "ready" || !v.live ? "The stream has ended" : "Automatic transcription of this stream has stopped", v.title ?? "");
   }
 }
 

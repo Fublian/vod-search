@@ -38,8 +38,8 @@ class Settings:
     close_spelling: int = setting(80, RESULTS, "Spelling match (percent)", "How similar a misspelled word must be, in percent", low=70, high=100)
     chat_hints: bool = setting(True, RESULTS, "Use chat as a hint", "What viewers write helps to find moments, but never counts as proof. "
                                "The chat of Twitch VODs and finished YouTube streams is downloaded in the background")
-    live_minutes: int = setting(5, LIVE, "Update every (minutes)", "For live streams where Keep up is switched on", choices=(2, 5, 10, 15, 30))
-    live_hours: int = setting(6, LIVE, "Stop after (hours)", "Keep up then switches off, also if the stream goes on", low=1, high=24)
+    live_minutes: int = setting(5, LIVE, "Update every (minutes)", "For live streams where Automatic transcription is switched on", choices=(2, 5, 10, 15, 30))
+    live_hours: int = setting(6, LIVE, "Stop after (hours)", "Automatic transcription then switches off, also if the stream goes on", low=1, high=24)
     auto_when: str = setting(AWAY, AUTO, "Use the graphics card", "For new videos of the channels you selected. Away means: no mouse or keyboard, "
                              "and no full-screen game or video", choices=(AWAY, ANY_TIME))
     auto_away_minutes: int = setting(10, AUTO, "Away after (minutes)", "It stops within seconds when you are back, and goes on later", low=2, high=120)

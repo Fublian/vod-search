@@ -99,9 +99,11 @@ def _progress(conn, jobs) -> tuple[dict | None, list, float]:
             continue
         about = {"site": key[0], "id": key[1], "title": video["title"], "channel": video["channel"]}
         left += max(0, (video["duration_s"] or 0) - db.transcribed_until(conn, video["id"]))
+        if run:
+            about |= {"state": video["state"], "percent": round(100 * run.fraction), "left": run.seconds_left()}
         if run and not current:
-            current = {**about, "state": video["state"], "percent": round(100 * run.fraction), "left": run.seconds_left()}
-        elif not run:
+            current = about
+        else:  # with more than one at a time, the others that are being done come first
             waiting.append(about)
     return current, waiting, left
 

@@ -287,49 +287,66 @@ async function known(mine: number, query: string, where: Where) {
   if (!about.unread) return;
 
   const { label, ready, private: here } = about.ai, start = $<HTMLButtonElement>("all-ask");
+  const speed = await speeds();
+  if (mine !== searches) return;
   working(false);
+  const time = here ? howLong(6 + about.tokens / 1000) : speed[label] ? howLong(speed[label] * about.unread) : "";
+  $("all-step").textContent = !ready ? "No AI yet" : read ? `${many(about.unread, "video")} left to read` : `Ready to read ${many(about.unread, "video")}`;
+  $("all-left").textContent = ready && time ? `Takes ${time}` : "";
   $("all-ai-text").textContent = !ready ? "AI finds a subject even if the word itself is never said. Install one on this PC, or use your own key."
-    : `${read ? `${many(about.unread, "video")} not read for this subject yet.` : `Reads the most likely parts of ${many(about.unread, "video")}, one by one.`} `
-      + (here ? `Takes ${howLong(about.tokens)} and uses the graphics card.` : `Sends about ${(Math.ceil(about.tokens / 1000) * 1000).toLocaleString("en")} tokens to ${label}, which may charge you for it.`)
+    : "Nothing has started yet. The AI reads the most likely parts of each video, one by one. "
+      + (here ? "It uses the graphics card." : `Sends about ${(Math.ceil(about.tokens / 1000) * 1000).toLocaleString("en")} tokens to ${label}, which may charge you for it.`)
       + (about.unread > 10 ? " For less, choose a shorter period or fewer channels." : "");
-  start.textContent = ready ? "Ask the AI" : "Set up AI";
+  start.textContent = ready ? "Start AI search" : "Set up AI";
   start.onclick = () => (ready ? void ask(mine, query, where) : setUp());
 }
 
-/** Measured with the AI on this PC: about a second for 1,000 tokens, and a few to start. */
-function howLong(tokens: number): string {
-  const seconds = 6 + tokens / 1000;
+/** Seconds a video took the last time, for each AI that is not on this PC. For that one we measured it: a second for 1,000 tokens, and a few to start. */
+const speeds = async () => ((await chrome.storage.local.get("aiSpeeds")).aiSpeeds ?? {}) as Record<string, number>;
+
+function howLong(seconds: number): string {
   return seconds < 55 ? `about ${Math.ceil(seconds / 10) * 10} seconds` : `about ${many(Math.round(seconds / 60), "minute")}`;
 }
 
 function working(on: boolean) {
   $("all-ask").hidden = on;
-  $("all-stop").hidden = $("all-step").hidden = !on;
-  $("all-progress").hidden = !on;
+  $("all-ai").classList.toggle("working", on);
+  $("all-stop").hidden = $("all-progress").hidden = !on;
   $<HTMLButtonElement>("all-stop").disabled = false;
 }
 
 async function ask(mine: number, query: string, where: Where) {
   working(true);
   $("all-step").textContent = "Starting";
-  $<HTMLProgressElement>("all-progress").value = 0;
+  $("all-left").textContent = $("all-ai-text").textContent = "";
+  $("all-progress").removeAttribute("value"); // moves, until the first video is done
   let notice = "";
+  const began = Date.now();
   try {
-    let search: api.ManyState = await api.askAll(query, where, true);
+    const about = await api.askAll(query, where, true);
+    let search: api.ManyState = about;
     while (search.state === "working") {
       if (mine !== searches) {
         void api.stopAISearch(search.id).catch(() => {});
         return;
       }
       running = search.id;
-      $("all-step").textContent = search.step + (search.done ? timeLeft(search.left) : "");
-      $<HTMLProgressElement>("all-progress").value = 100 * (search.done ?? 0) / (search.total ?? 1);
+      const done = search.done ?? 0, total = search.total ?? 1;
+      $("all-step").textContent = search.step;
+      $("all-left").textContent = done ? `${Math.round(100 * done / total)}%${timeLeft(search.left)}` : "";
+      if (done) $<HTMLProgressElement>("all-progress").value = 100 * done / total;
+      const { title, channel } = search.reading ?? {};
+      $("all-ai-text").textContent = title ? [channel, title].filter(Boolean).join(": ") : "";
+      $("all-ai-text").title = title ?? "";
       if (search.result) {
         show(search.result.videos);
         $("all-outcome").textContent = found.length ? `Found in ${many(found.length, "video")} so far` : "";
       }
       await new Promise((r) => setTimeout(r, 700));
       search = await api.getAllSearch(search.id);
+    }
+    if (search.done && !about.ai.private) {
+      await chrome.storage.local.set({ aiSpeeds: { ...await speeds(), [about.ai.label]: (Date.now() - began) / 1000 / search.done } });
     }
     notice = search.state === "failed" ? search.step : search.result?.notice ?? "";
   } catch (e) {

@@ -238,6 +238,10 @@ def test_channels(client, monkeypatch):
     many = {"channels": [{"site": "twitch", "login": "Shroud", "name": "shroud"}, {"site": "youtube", "login": "@Some.One", "name": "Some  One"}]}
     assert client.post("/v1/channels/import", json=many).json()["added"] == 2
     assert client.post("/v1/channels/import", json=many).json()["added"] == 0
+    odd = {"channels": [{"site": "youtube", "login": "@long", "name": "A name \n  " * 30}, {"site": "youtube", "login": "@" + "x" * 300, "name": "No"}]}
+    assert client.post("/v1/channels/import", json=odd).json()["added"] == 1  # neither stops the import
+    assert len(client.get("/v1/channels").json()["channels"][0]["name"]) == 100
+    client.delete("/v1/channels/youtube/%40long")
     found = client.post("/v1/channels", json={"site": "twitch", "login": "LIRIK"}).json()
     assert [(c["login"], c["name"], c["auto"]) for c in found["channels"]] == [
         ("lirik", "Lirik", False), ("shroud", "shroud", False), ("@some.one", "Some One", False)]  # none is selected

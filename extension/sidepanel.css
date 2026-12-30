@@ -191,10 +191,13 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 #pick-end :last-child { margin-left: auto; }
 #all-dates { margin-top: 8px; }
 #all-ai { position: relative; overflow: hidden; }
-#all-ai-text { margin: 0 0 10px; }
-#all-ai-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+#all-ai-text { margin: 4px 0 10px; min-height: 2.9em; overflow-wrap: anywhere; }
+#all-ai-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
+#all-ai-row b { display: block; }
+#all-ai.working #all-progress { height: 4px; }
+.working #all-ai-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #all-stop { flex: none; }
-#step::before, #all-step::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
+#step::before, .working #all-step::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: turn 1s linear infinite; }
 #all-names { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .chip { display: flex; align-items: center; gap: 5px; max-width: 100%; padding: 3px 10px 3px 4px; border-radius: 99px; color: var(--soft); font-size: 12px; }
 .chip:not(:has(svg)) { padding-left: 10px; }
@@ -235,13 +238,26 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 #sync-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 #sync-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #sync-button { flex: none; width: 92px; padding-left: 0; padding-right: 0; }
-#sync-text { min-height: 2.9em; margin: 8px 0 0; }
+#sync-text { min-height: 1.45em; margin: 4px 0 0; }
+#sync-now { margin: 8px 0 0; }
+.doing { display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 4px; border: none; background: none; text-align: left; }
+#sync .doing { background: none; }
+#sync .doing:hover { background: var(--hover); }
+.doing > span:first-child { flex: 1; min-width: 0; }
+.doing b, .doing small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.doing b { font-weight: 500; font-size: 13px; }
+.doing small { color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.percent { flex: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* The logo of the platform, with a ring around it that fills up. */
+@property --done { syntax: "<number>"; inherits: true; initial-value: 0; }
+.ring { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; transition: --done .8s ease-out;
+  background: radial-gradient(closest-side, var(--card) 84%, #0000 86%), conic-gradient(var(--accent) calc(var(--done) * 1%), var(--line) 0); }
+.ring .logo { width: 26px; height: 26px; padding: 6px; border-radius: 50%; opacity: .4; filter: grayscale(.8); transition: opacity .3s, filter .3s; }
+.transcribing .logo, .downloading .logo { opacity: 1; filter: none; }
+.downloading .ring { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .55; } }
 #sync-waiting summary { margin-top: 8px; font-size: 13px; }
-#sync-list { max-height: 190px; margin-top: 4px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-#sync-list .open { width: 100%; padding: 4px; border: none; background: none; text-align: left; }
-#sync-list .open:hover { background: var(--hover); }
-#sync-list b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#sync-list small { color: var(--soft); }
+#sync-list { max-height: 210px; margin: 4px -10px 0 0; overflow-y: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--line) transparent; }
 .channel { padding: 5px 2px 5px 8px; gap: 10px; }
 .channel > span { flex: 1; min-width: 0; }
 .channel .delete { margin: 0; }

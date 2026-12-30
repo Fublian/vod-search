@@ -276,12 +276,12 @@ function showControls(v: Video | null) {
   $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
   $("keep-up").hidden = !v?.live || !hasText(v);
   $("keep-up").querySelector("input")!.checked = v?.keep_up === true;
-  $("keep-up-note").textContent = !v?.keep_up ? "Adds what is said by itself. Uses the graphics card for a moment each time."
+  $("keep-up-note").textContent = !v?.keep_up ? "Uses your graphics card for a moment every few minutes, as long as this stream is open."
     : `${working ? "Updating now" : `Next update in ${minutes(v.next_update ?? 0)}`}. Stops when the stream ends or you leave it.`;
   $("captions").hidden = v?.state !== "ready" || !v.source?.startsWith("youtube");
   const c = v?.coverage;
   $("transcript-end").textContent = !hasText(v) ? "" : v?.state === "ready" ? "End of the transcript"
-    : v?.keep_up ? "The stream goes on. What is said next is added by itself."
+    : v?.keep_up ? "The stream goes on. What is said next is added automatically."
     : v?.state === "live" ? "The stream goes on. Press Get the newest part to add what was said since."
     : `The rest has not been transcribed yet (${c?.percent ?? 0}% done).`;
 

@@ -62,8 +62,15 @@ class ChannelName(BaseModel):
     name: str = Field(default="", max_length=100)
 
 
+class ReadChannel(BaseModel):
+    """Read from a page, so the name may have more around it. One odd name must not stop the others."""
+    site: str = Field(max_length=20)
+    login: str = Field(max_length=1000)
+    name: str = Field(default="", max_length=10_000)
+
+
 class ChannelImport(BaseModel):
-    channels: list[ChannelName] = Field(max_length=3000)
+    channels: list[ReadChannel] = Field(max_length=3000)
 
 
 class ChannelChange(ChannelName):
@@ -232,7 +239,7 @@ def create_app(jobs: Jobs, token: str, stop=lambda: None) -> FastAPI:
         wanted = []
         for c in request.channels:
             try:
-                wanted.append((*checked_channel(c.site, c.login), " ".join(c.name.split()) or c.login))
+                wanted.append((*checked_channel(c.site, c.login), " ".join(c.name.split())[:100] or c.login))
             except HTTPException:
                 pass  # they were read from a page, so one may be something else
         conn = connection()

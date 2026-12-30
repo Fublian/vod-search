@@ -108,7 +108,7 @@ async function call<T>(method: string, path: string, body?: unknown, retry = tru
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(typeof data?.detail === "string" ? data.detail : `The companion answered ${response.status}`);
+    throw new Error(typeof data?.detail === "string" ? data.detail : response.status === 422 ? "The background program did not accept this request. Please report it." : `The background program answered ${response.status}`);
   }
   return data as T;
 }
@@ -123,16 +123,18 @@ export interface FoundAll extends Searched { videos: Found[] }
 export interface ManyState {
   id: string; state: AISearch["state"]; step: string; result: { videos: Found[]; notice: string } | null;
   done?: number; total?: number; left?: number | null; // videos, and seconds
+  reading?: { title: string | null; channel: string | null } | null;
 }
 /** unread: videos the AI did not read for this subject yet, tokens: about what that takes. */
 export interface ManyAbout extends Searched, ManyState { unread: number; tokens: number; ai: { label: string; ready: boolean; private: boolean } }
 export interface Where { channels: { site: string; channel: string }[]; since: number | null; until: number | null }
 
 export interface Channel { site: string; login: string; name: string; auto: boolean; error: string | null; checked_at: number | null; waiting: number }
-interface About extends VideoKey { title: string | null; channel: string | null }
+/** A video of a selected channel. Without a state it still waits. */
+export interface Doing extends VideoKey { title: string | null; channel: string | null; state?: State; percent?: number; left?: number | null }
 export interface Channels { when_away: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number;
-  videos: About[]; left: number; // seconds of video still to do
-  current: (About & { state: State; percent: number; left: number | null }) | null;
+  videos: Doing[]; left: number; // seconds of video still to do
+  current: Doing | null;
   syncing: boolean; looking: boolean; full_screen: boolean; busy: boolean } // busy: with a video the user asked for
 
 /** One line in the list of videos. */

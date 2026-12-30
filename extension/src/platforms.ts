@@ -22,6 +22,10 @@ export function platformFilter(id: string, changed: () => void) {
     $(id).append(button);
   }
   return {
+    /** For something new in the list, which would be hidden otherwise. */
+    show(site: string) {
+      if (off.has(site)) (counts.get(site)!.parentElement as HTMLButtonElement).click();
+    },
     has: (site: string) => !off.has(site),
     /** all: the site of every channel in the list. */
     count(all: string[]) {
