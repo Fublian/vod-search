@@ -1,5 +1,6 @@
 /** The transcript as a subtitle file (SubRip, .srt): plain text that video players and other programs understand. */
 import type { Transcript, Video } from "./api.js";
+import { clock } from "./dom.js";
 
 function stamp(seconds: number): string {
   const ms = Math.round(seconds * 1000);
@@ -26,6 +27,6 @@ export function toSrt(t: Transcript): string {
 export function fileName(v: Video, words = ""): string {
   const name = [words && `Lines with ${words.slice(0, 40)}`, v.channel, v.title].filter(Boolean).join(" - ")
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
-  const part = v.state === "ready" ? "" : `, first ${v.coverage?.percent ?? 0} percent`;
+  const part = v.state === "ready" ? "" : v.live || v.state === "live" ? `, up to ${clock(v.until ?? 0).replace(/:/g, ".")}` : `, first ${v.coverage?.percent ?? 0} percent`;
   return `${name || "Transcript"} (${v.id}${part}).srt`;
 }

@@ -9,7 +9,7 @@ import httpx
 import yt_dlp
 
 from .. import db
-from .base import Metadata, Quiet, Recent, Site, SiteError, fetch, fetch_all, save_part
+from .base import Metadata, Quiet, Recent, Site, SiteError, live_title, fetch, fetch_all, save_part
 
 ID = re.compile(r"[A-Za-z0-9_-]{11}")
 AUDIO = {".webm", ".m4a", ".mp4", ".opus", ".ogg", ".mp3"}
@@ -136,7 +136,7 @@ class YouTube(Site):
             raise SiteError("YouTube did not say how far this stream is. Try again.") from None
         started = info.get("release_timestamp") or info.get("timestamp")
         return Metadata(
-            title=info.get("title") or video_id, channel=info.get("channel") or info.get("uploader") or "", duration=until,
+            title=live_title(info.get("title") or video_id), channel=info.get("channel") or info.get("uploader") or "", duration=until,
             published_at=datetime.fromtimestamp(started, timezone.utc).isoformat() if started else None,
             live=True, over=info["live_status"] == "post_live", begins=max(0.0, until - GO_BACK), parts=[best, newest])
 

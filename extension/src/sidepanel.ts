@@ -222,7 +222,7 @@ function showInfo(next: Video) {
   const states: Record<api.State, [string, string]> = {
     waiting: [percent ? `Waiting at ${percent}%` : "Waiting", "Auto sync does this one while you are away."],
     not_indexed: ["Not transcribed yet", next.site === "youtube"
-      ? "Takes seconds if the video has captions, otherwise about a minute per hour." : "Takes about 4 minutes for a 5-hour stream."],
+      ? "Seconds with captions, else a minute per hour" : "About 4 minutes for a 5-hour stream"],
     queued: next.ahead ? ["In the queue", `${next.ahead} video${next.ahead === 1 ? "" : "s"} before this one`] : ["Starting", ""],
     downloading: ["Downloading", `${Math.round((next.progress ?? 0) * 100)}%${timeLeft(next.left)}`],
     transcribing: [captions ? "Reading captions" : "Transcribing", `${percent}%${captions ? "" : timeLeft(next.left)}`],
@@ -231,7 +231,7 @@ function showInfo(next: Video) {
     failed: ["Failed", ""],
     cancelled: [percent ? `Stopped at ${percent}%` : "Stopped", length],
   };
-  const updating = next.keep_up && working && hasText(next); // say the same as between two updates
+  const updating = live && working && hasText(next); // say the same as between two updates, so nothing moves
   const [state, rest] = updating ? ["Updating", upTo] : states[next.state];
   $("info").replaceChildren(byline(next.channel ?? null, state, rest, working && next.state !== "queued"));
 }
@@ -265,6 +265,10 @@ function show(next: Video) {
   else if (grew && !working || chatArrived) void searchAgain(); // now with everything
 }
 
+const KEEP_UP_OFF = "Uses your graphics card for a moment every few minutes, as long as this stream is open.";
+const keepUpOn = (now: string) => `${now}. Stops when the stream ends or you leave it.`;
+// Both texts, invisible: they keep room for the longest one, so nothing moves when it is switched on or off.
+$("keep-up-room").replaceChildren(element("span", "", KEEP_UP_OFF), element("span", "", keepUpOn("Next update in less than a minute")));
 const minutes = (seconds: number) => (seconds < 60 ? "less than a minute" : `${Math.round(seconds / 60)} min`);
 
 function showControls(v: Video | null) {
@@ -282,8 +286,7 @@ function showControls(v: Video | null) {
   $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
   $("keep-up").hidden = !v?.live || !hasText(v);
   $("keep-up").querySelector("input")!.checked = v?.keep_up === true;
-  $("keep-up-note").textContent = !v?.keep_up ? "Uses your graphics card for a moment every few minutes, as long as this stream is open."
-    : `${working ? "Updating now" : `Next update in ${minutes(v.next_update ?? 0)}`}. Stops when the stream ends or you leave it.`;
+  $("keep-up-note").textContent = !v?.keep_up ? KEEP_UP_OFF : keepUpOn(working ? "Updating now" : `Next update in ${minutes(v.next_update ?? 0)}`);
   $("captions").hidden = v?.state !== "ready" || !v.source?.startsWith("youtube");
   const c = v?.coverage;
   $("transcript-end").textContent = !hasText(v) ? "" : v?.state === "ready" ? "End of the transcript"
@@ -714,7 +717,7 @@ async function showStatus() {
   }
   const busy = status?.gpu_in_use === true;
   $("gpu").className = busy ? "busy" : "";
-  $("gpu-text").textContent = describe(status);
+  $("gpu-text").textContent = $("gpu-text").title = describe(status);
   $<HTMLButtonElement>("stop-program").disabled = status === null;
   $("stop-program").textContent = status === null ? "It is closed" : "Close it now";
   // Keep the icon up to date, also for a video that continued by itself.
@@ -730,7 +733,7 @@ function describe(status: Status | null): string {
   if (!status) return "Graphics card: not used, program is closed";
   if (status.gpu_in_use) {
     const { gpu_gb: used, gpu_total_gb: total } = status;
-    const amount = !used ? "in use" : total ? `${used.toFixed(1)} of ${total.toFixed(0)} GB in use (${Math.round(100 * used / total)}%)` : `${used.toFixed(1)} GB in use`;
+    const amount = !used ? "in use" : total ? `${used.toFixed(1)} of ${total.toFixed(0)} GB (${Math.round(100 * used / total)}%)` : `${used.toFixed(1)} GB in use`;
     const other = status.active.length > 0 && !status.active.some((key) => isCurrent(key));
     return `Graphics card: ${amount}, ${status.used_for === "ai" ? "AI search" : other && !status.automatic ? "transcribing another video" : "transcribing"}`;
   }

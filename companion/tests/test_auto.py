@@ -75,6 +75,25 @@ def test_a_deleted_video_does_not_come_back(channel, idle, conn):
     assert idle.later == [("twitch", "2")]
 
 
+def test_the_rest_of_a_live_stream_is_done_when_it_is_over(channel, idle, conn):
+    """The user had transcribed a part of it while it was live."""
+    video_id = db.add_video(conn, "twitch", "1")
+    db.save_window(conn, video_id, 0, 100, [], [], "fake")
+    db.update_video(conn, video_id, state="live", live=1)
+    stopped = db.add_video(conn, "twitch", "2")
+    db.update_video(conn, stopped, state="cancelled")
+    auto.select(conn, idle, "twitch", "name", True)
+    idle.following[("twitch", "1")] = object()
+    look(conn, idle)
+    assert not idle.later  # Automatic transcription finishes it itself, and what the user stopped stays stopped
+    idle.following.clear()
+    look(conn, idle)
+    look(conn, idle)
+    assert idle.later == [("twitch", "1")]
+    video = db.find_video(conn, "twitch", "1")
+    assert video["state"] == "queued" and video["auto"] and db.transcribed_until(conn, video_id) == 100
+
+
 def test_switching_off_drops_what_waits_but_not_what_is_done(channel, idle, conn):
     auto.select(conn, idle, "twitch", "name", True)
     look(conn, idle)

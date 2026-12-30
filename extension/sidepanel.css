@@ -54,10 +54,10 @@ header p { margin: 4px 0; }
 #mark svg:not(.logo) { filter: drop-shadow(0 2px 6px #0a5a8c80); }
 #title { font-size: 15px; font-weight: 650; line-height: 1.3; letter-spacing: -.005em; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 #head #info { margin: 3px 0 0; }
-/* A sentence that does not fit behind the label goes below it. */
-#info .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; font-size: 13px; }
+/* What is said about it has its own line, and room for that is always kept: nothing below moves when it changes. */
+#info .byline { display: flex; flex-wrap: wrap; align-items: center; align-content: start; gap: 2px 7px; min-height: 39px; font-size: 13px; }
 #info .state { line-height: 17px; }
-#info .rest { flex: 0 1 auto; white-space: normal; }
+#info .rest { flex: 1 0 100%; white-space: normal; line-height: 18px; }
 #actions:has(:not([hidden])) { margin-top: 10px; }
 /* A thin line on the edge of the header, so nothing moves when it appears. */
 progress { appearance: none; position: absolute; left: 0; bottom: 0; width: 100%; height: 3px; border: none; background: var(--line); overflow: hidden; }
@@ -66,10 +66,14 @@ progress::-webkit-progress-value { background: var(--accent); transition: width 
 progress:not([value]) { background: linear-gradient(90deg, #0000, var(--accent), #0000) 0 0 / 40% 100% no-repeat var(--line); animation: wait 1.4s ease-in-out infinite; }
 @keyframes wait { from { background-position: -70% 0; } to { background-position: 170% 0; } }
 #keep-up { margin: 10px 0 0; }
+#keep-up small { grid-row: 2; align-self: start; }
+#keep-up-room { display: grid; visibility: hidden; }
+#keep-up-room span { grid-area: 1 / 1; }
 
 /* The second button keeps its place when the text of the first one changes. */
 #actions { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
 #open-vod { margin-left: auto; flex: none; }
+#action { min-width: 152px; }
 
 #tabs { position: relative; flex: none; display: flex; border-bottom: 1px solid var(--line); }
 #tabs button { flex: 1; border: none; border-radius: 0; background: none; color: var(--soft); padding: 9px 4px; }
@@ -312,3 +316,9 @@ ol { padding-left: 20px; }
 li { margin: 4px 0; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+
+/* Narrow or low panels. The line about the graphics card always stays one line, or everything above it would move. */
+#gpu-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 420px) { footer { font-size: 12px; } }
+@media (max-width: 345px) { .platform small { display: none; } #info .rest { font-size: 12px; letter-spacing: -.01em; } }
+@media (max-height: 520px) { #title { -webkit-line-clamp: 1; } header { padding-top: 10px; padding-bottom: 8px; } }

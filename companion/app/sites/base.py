@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -42,6 +43,11 @@ def save_part(folder, pieces) -> Path:
     path = folder / f"live-{uuid.uuid4().hex}.mp4"
     path.write_bytes(b"".join(pieces))
     return path
+
+
+def live_title(title: str) -> str:
+    """yt-dlp puts the time at which it was asked behind the title of a live stream."""
+    return re.sub(r" \d{4}-\d\d-\d\d \d\d:\d\d$", "", title)
 
 
 @dataclass

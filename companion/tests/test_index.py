@@ -8,7 +8,7 @@ from conftest import FakeEmbedder, spoken
 
 from app import audio, config, db, pipeline
 from app.search.chunk import make_chunks
-from app.sites.base import Metadata, Site, SiteError
+from app.sites.base import Metadata, Site, SiteError, live_title
 from app.sites.hls import playlist_parts
 from app.sites.kick import Kick
 from app.sites.twitch import Twitch, muted_ranges
@@ -216,6 +216,11 @@ PLAYLIST = """#EXTM3U
 #EXTINF:10.000,
 2.mp4
 """
+
+
+def test_live_title_without_the_time():
+    assert live_title("Raid | !merch 2026-12-30 22:05") == "Raid | !merch"
+    assert live_title("Recap of 2026-12-30") == "Recap of 2026-12-30"
 
 
 def test_live_playlist():

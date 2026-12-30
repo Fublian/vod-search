@@ -6,7 +6,7 @@ import yt_dlp
 from yt_dlp.extractor.twitch import TwitchBaseIE
 
 from . import hls
-from .base import Metadata, Quiet, Recent, Site, SiteError
+from .base import Metadata, Quiet, Recent, Site, SiteError, live_title
 
 VOD = re.compile(r"(?:https?://)?(?:www\.|m\.)?twitch\.tv/(?:videos|[^/?#]+/v(?:ideo)?)/(\d{1,20})(?:[/?#].*)?")
 
@@ -64,7 +64,7 @@ class Twitch(Site):
         parts = hls.playlist_parts(playlist, info["url"]) if info.get("is_live") else []
         published = info.get("timestamp")
         return Metadata(
-            title=info.get("title") or video_id, channel=info.get("uploader") or "", duration=sum(p[1] for p in parts) or float(info["duration"]), live=bool(info.get("is_live")), parts=parts,
+            title=live_title(info.get("title") or video_id) if info.get("is_live") else info.get("title") or video_id, channel=info.get("uploader") or "", duration=sum(p[1] for p in parts) or float(info["duration"]), live=bool(info.get("is_live")), parts=parts,
             published_at=datetime.fromtimestamp(published, timezone.utc).isoformat() if published else None,
             muted=muted_ranges(playlist))
 

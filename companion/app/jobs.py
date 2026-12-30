@@ -182,13 +182,14 @@ class Jobs:
             self.changed.notify_all()
 
     def add_later(self, conn, site, found, channel):
-        """A new video of a channel that the user selected."""
+        """A video of a channel that the user selected: a new one, or the rest of a stream that was live."""
         key = (site, found.id)
         with self.changed:
-            if db.find_video(conn, *key):
+            video = db.find_video(conn, *key)
+            if video and video["state"] != "live" or key in self.active or key in self.queue or key in self.later:
                 return
             published = datetime.fromtimestamp(found.published, timezone.utc).isoformat()
-            db.update_video(conn, db.add_video(conn, *key), auto=1, title=found.title, channel=channel,
+            db.update_video(conn, db.add_video(conn, *key), auto=1, state="queued", title=found.title, channel=channel,
                             duration_s=found.duration, published_at=published)
             self.later.append(key)
             self.published[key] = found.published

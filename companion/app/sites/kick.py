@@ -10,7 +10,7 @@ from yt_dlp.networking import Request
 from yt_dlp.networking.impersonate import ImpersonateTarget
 
 from . import hls
-from .base import Metadata, Quiet, Recent, Site, SiteError
+from .base import Metadata, Quiet, Recent, Site, SiteError, live_title
 
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 ID = re.compile(rf"([a-z0-9_-]{{1,40}})\.({UUID})")
@@ -68,7 +68,7 @@ class Kick(Site):
             raise SiteError("Kick has no sound for this video (yet). Try again in a minute.")
         published = info.get("timestamp")
         return Metadata(
-            title=info.get("title") or video_id, channel=info.get("channel") or ID.fullmatch(video_id)[1],
+            title=live_title(info.get("title") or video_id) if info.get("is_live") else info.get("title") or video_id, channel=info.get("channel") or ID.fullmatch(video_id)[1],
             duration=sum(p[1] for p in parts), live=bool(info.get("is_live")), parts=parts,
             published_at=datetime.fromtimestamp(published, timezone.utc).isoformat() if published else None)
 

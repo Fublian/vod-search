@@ -50,6 +50,8 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - Starting the companion takes seconds. Never show an empty box meanwhile: show what was there the last time (`settings`, `ai`, `library`, `channels` in `chrome.storage.local`), or a placeholder (`.loading`), or say what is being waited for.
 - Of a switch, only its name and the switch itself react to a click, not the text below.
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
+- The header keeps its height in every state: what is said about a video has its own line (`#info .rest`), and `#keep-up-room` holds both texts of Automatic transcription, invisible. A new text there must be in it too. The line about the graphics card is always one line.
+- Checked at widths of 320 to 900 px, and 420 px high. Chrome's panel is not made narrower than that; look at both ends after changing the layout.
 - On pages without a video, the panel shows only the Videos and Settings tabs, and does not start the companion. The Videos tab is on every page; its list is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
 - A click on a transcript line starts 1 s early (`LEAD`), or the first word is cut off.
 - Time left comes from the companion (`Run.seconds_left`), and is shown only once the speed is known.
@@ -104,11 +106,13 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - What the user asks for (also Get the newest part) stops the automatic video after its current part and goes first, with the same loaded model; that video then goes on where it was. The sync list shows it (`asked`).
 - **Sync now** (`Jobs.sync`) does what waits without waiting for the user to be away, newest first, until it is done. It still pauses for anything full-screen, and does not survive a restart. The Channels part shows what is going on (`auto.describe`, `situation` in `channels.ts`).
 - `auto_seen` keeps a deleted video from coming back. A failure leaves no trace in the list and is tried 5 times.
+- Only finished videos, so a live stream comes after it has ended. If the user transcribed a part of it while it was live (state `live`), auto sync does the rest (`Auto._wanted`), unless the user pressed Stop.
 - `background.ts` starts the companion every 30 minutes to look, unless the user closed it. It stops after 3 minutes if there is nothing to do.
 - No notifications for automatic videos.
 
 **Live streams, all sites**
 - New parts are added when the user presses **Get the newest part**, or by **Automatic transcription** (off by default; `keep_up` in the code). It lives in memory only (`Jobs.following`) and stops when the stream ends, after 3 failures, after `live_hours`, or when the stream is no longer open in a browser tab: `background.ts` says every 30 s that it is. Never make it survive a restart.
+- yt-dlp puts the current time behind the title of a live stream; `live_title` removes it. The name of a downloaded transcript says up to where it goes.
 
 **Live YouTube** (`sites/youtube.py`)
 - Audio comes in numbered pieces (`&sq=N`) through yt-dlp's `live_from_start` formats. They are not exactly as long as YouTube says, so times are read from inside the pieces. Checked: 0 ms off.

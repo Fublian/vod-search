@@ -69,7 +69,7 @@ class Auto:
         name, videos = found
         oldest = time.time() - config.load().auto_days * 86400
         for v in sorted(videos, key=lambda v: -v.published):
-            if v.published < oldest or v.duration < SHORTEST or db.find_video(conn, site, v.id):
+            if v.published < oldest or v.duration < SHORTEST or not self._wanted(conn, site, v.id):
                 continue
             with conn:  # selected still, and not deleted by the user before
                 added = conn.execute(
@@ -77,6 +77,12 @@ class Auto:
                     "ON CONFLICT DO UPDATE SET tries=tries+1 WHERE tries<?", (site, v.id, login, site, login, TRIES)).rowcount
             if added > 0:
                 self.jobs.add_later(conn, site, v, name)
+
+
+    def _wanted(self, conn, site, video_id) -> bool:
+        """A new one, or one that the user transcribed a part of while it was live: the rest of that is still missing."""
+        video = db.find_video(conn, site, video_id)
+        return not video or video["state"] == "live" and (site, video_id) not in self.jobs.following
 
 
 def sync(conn, jobs, looking, on):
