@@ -1,11 +1,11 @@
 import * as api from "./api.js";
 import type { AI, SearchResponse, Status, Video, VideoKey } from "./api.js";
-import { inUse, onChange, updateAI } from "./ai.js";
+import { inUse, onChange, showAI } from "./ai.js";
 import { card } from "./card.js";
 import { showChannels, updateChannels } from "./channels.js";
 import { $, byline, clock, element, message, picture, timeLeft } from "./dom.js";
 import { onGo, onSetUp, searchFor, showSearchable } from "./everywhere.js";
-import { updateSettings } from "./settings.js";
+import { showSettings } from "./settings.js";
 import { fileName, toSrt } from "./srt.js";
 import * as transcript from "./transcript.js";
 import { onOpen, showLibrary, updateLibrary } from "./library.js";
@@ -41,8 +41,8 @@ function openTab(name: Tab) {
   $("tabs").style.setProperty("--tab", String(openTabs().indexOf(name)));
   $("tabs").style.setProperty("--tabs", String(openTabs().length));
   if (name === "settings" && !programStopped) {
-    void updateSettings();
-    void updateAI();
+    void showSettings();
+    void showAI();
   }
   if (name === "home") openPart(part);
   if (name === "transcript") {
@@ -126,7 +126,7 @@ async function followBrowser() {
   if (!key && !login) showHome(active?.url, true);
   if (login ? sameChannel && current !== undefined : current !== undefined && (key ? isCurrent(key) : current === null && sameChannel)) return;
   if (key || login) showHome(active?.url, false);
-  startWith(key, login ? "Looking for the VOD of this stream..." : "");
+  startWith(key, login ? "Looking for the VOD of this stream" : "");
   if (login) await findLive(login);
   else if (key) await refresh();
 }
@@ -168,7 +168,8 @@ function startWith(key: VideoKey | null, none: string) {
   $<HTMLInputElement>("query").value = "";
   $("title").textContent = "VOD Search";
   $("error").textContent = "";
-  $("info").textContent = key ? "Starting..." : none || "Find the moment it was said";
+  if (key || none) $("info").replaceChildren(byline(null, none || "Loading", "", true));
+  else $("info").textContent = "Find the moment it was said";
   const site = key?.site ?? channel?.split("/")[0];
   $("mark").replaceChildren(site ? picture(`logo-${site}`, `logo ${site}`) : picture("mark-own"));
   showControls(null);
@@ -274,6 +275,9 @@ function showControls(v: Video | null) {
   }
   showMode();
   $("search-empty").hidden = hasText(v);
+  const loading = !v && current && !$("error").textContent;
+  $("search-empty").textContent = loading ? "Loading..." : "You can search as soon as the first part of a video is transcribed.";
+  $("transcript-empty").textContent = loading ? "Loading..." : "The transcript appears here as soon as the first part is transcribed.";
   $("transcript-empty").hidden = hasText(v);
   $<HTMLButtonElement>("remove").disabled = v === null || v.state === "not_indexed" || working;
   $("keep-up").hidden = !v?.live || !hasText(v);
@@ -623,6 +627,10 @@ async function loadTranscript() {
   if (!key || tab !== "transcript" || !hasText(video) || loading || programStopped) return;
   if (video?.state === "ready" && transcriptDone === name(key) && !transcript.isEmpty()) return;
   loading = true;
+  if (transcript.isEmpty()) {
+    $("transcript-empty").textContent = "Loading the transcript...";
+    $("transcript-empty").hidden = false;
+  }
   try {
     const complete = video?.state === "ready";
     const part = await api.getTranscript(key, transcript.last);
@@ -633,18 +641,48 @@ async function loadTranscript() {
     if (isCurrent(key)) $("error").textContent = message(e);
   } finally {
     loading = false;
+    $("transcript-empty").hidden = hasText(video);
   }
   if (!isCurrent(key)) void loadTranscript();
 }
 let transcriptDone = "";
 
-$("download").onclick = () => void run($<HTMLButtonElement>("download"), async () => {
+/** With words in the filter there is a choice: everything, or only the lines with those words. */
+const choice = $("download-choice");
+function openChoice(on: boolean) {
+  choice.hidden = !on;
+  $("download").setAttribute("aria-expanded", String(on));
+}
+$("download").onclick = () => {
+  const { lines, matching } = transcript.counts();
+  if (!matching || !choice.hidden) return matching ? openChoice(false) : download(false);
+  $("download-all").querySelector("small")!.textContent = `${lines.toLocaleString("en")} lines`;
+  $("download-found").querySelector("small")!.textContent = `${matching.toLocaleString("en")} line${matching === 1 ? "" : "s"} with "${transcript.wanted()}"`;
+  openChoice(true);
+  $("download-all").focus();
+};
+$("download-all").onclick = () => download(false);
+$("download-found").onclick = () => download(true);
+document.addEventListener("pointerdown", (e) => {
+  if (!choice.contains(e.target as Node) && e.target !== $("download")) openChoice(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || choice.hidden) return;
+  openChoice(false);
+  $("download").focus();
+});
+
+const download = (onlyFound: boolean) => void run($<HTMLButtonElement>("download"), async () => {
   const key = current, about = video;
+  openChoice(false);
   if (!key || !about) return;
-  const file = new Blob([toSrt(await api.getTranscript(key, 0))], { type: "application/x-subrip" });
+  const isFound = transcript.isFound(), words = transcript.wanted();
+  const everything = await api.getTranscript(key, 0);
+  const wanted = onlyFound ? { ...everything, lines: everything.lines.filter(isFound), muted: [] } : everything;
+  const file = new Blob([toSrt(wanted)], { type: "application/x-subrip" });
   const link = element("a");
   link.href = URL.createObjectURL(file);
-  link.download = fileName(about);
+  link.download = fileName(about, onlyFound ? words : "");
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 });

@@ -33,10 +33,10 @@
       <button id="action" hidden></button>
       <button id="open-vod" title="On the VOD's page, the chat follows the video" hidden>Open the VOD</button>
     </div>
-    <label id="keep-up" class="setting" hidden>
-      <span>Automatic transcription</span><input type="checkbox">
+    <div id="keep-up" class="setting" hidden>
+      <label for="keep-up-box">Automatic transcription</label><input id="keep-up-box" type="checkbox" aria-describedby="keep-up-note">
       <small id="keep-up-note"></small>
-    </label>
+    </div>
     <p id="error" class="error" role="alert"></p>
   </header>
 
@@ -236,7 +236,11 @@
     <p id="transcript-empty" class="note">The transcript appears here as soon as the first part is transcribed.</p>
     <div id="find" hidden>
       <input id="find-text" type="search" maxlength="100" placeholder="Find in transcript" aria-label="Find in transcript">
-      <button id="download" title="Download the transcript with timestamps (.srt)">Download</button>
+      <button id="download" title="Download the transcript with timestamps (.srt)" aria-haspopup="true" aria-expanded="false">Download</button>
+      <div id="download-choice" role="group" aria-label="What to download" hidden>
+        <button id="download-all"><b>Whole transcript</b><small></small></button>
+        <button id="download-found"><b>Only what was found</b><small></small></button>
+      </div>
       <div id="find-row">
         <span id="find-count" role="status"></span>
         <button id="find-toggle" hidden></button>
@@ -257,13 +261,17 @@
   <main id="settings-view" role="tabpanel" aria-labelledby="tab-settings" hidden>
     <section>
       <h2>AI search</h2>
-      <select id="ai-choose" aria-label="Which AI"></select>
+      <div id="ai-loading" class="loading" role="status" aria-label="Loading"><i></i><i></i><i></i></div>
+      <select id="ai-choose" aria-label="Which AI" hidden></select>
       <p id="ai-privacy" class="note"></p>
       <div id="ai-setup"></div>
       <p id="ai-message" role="status"></p>
     </section>
     <p id="settings-error" class="error" role="alert"></p>
-    <div id="settings-list"></div>
+    <div id="settings-list">
+      <section class="loading" role="status" aria-label="Loading"><i></i><i></i><i></i></section>
+      <section class="loading"><i></i><i></i><i></i></section>
+    </div>
     <button id="settings-reset">Restore recommended settings</button>
     <section id="this-video">
       <h2>This video</h2>

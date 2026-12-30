@@ -72,6 +72,15 @@ export function add(t: Transcript) {
   else countLines();
 }
 
+/** For the download: how many lines there are, and how many the filter finds. */
+export const counts = () => ({ lines: rows.length, matching: matches.size });
+export const wanted = () => findText.value.trim();
+/** Remembers what is found now, so typing on does not change it. */
+export function isFound() {
+  const found = new Set([...matches].map((i) => `${rows[i]!.start} ${rows[i]!.text}`));
+  return (line: { start: number; text: string }) => found.has(`${line.start} ${line.text}`);
+}
+
 export const isEmpty = () => rows.length === 0;
 
 function setFollowing(on: boolean) {

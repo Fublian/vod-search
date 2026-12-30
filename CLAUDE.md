@@ -47,6 +47,8 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - The icons in `extension/*.png` are drawn by a script: look at every size after drawing them. The one of 16 pixels has no play mark, because that blurs.
 - Our own colours: aqua on blue-grey. Purple, red and green belong to Twitch, YouTube and Kick; orange means the graphics card is in use. All colours are at the top of `sidepanel.css`; the badge has its own in `background.ts`.
 - Every part of a tab is a card (`section` or `.box`) with one `h2`; logo first, then the text. Menus and folding parts share one arrow (`--down`), and buttons in a card take their colour from `--button`. Under a title: the channel, then what happens as a label, then details (`byline`); also in the header. Transcribing new videos of channels is called **auto sync** everywhere.
+- Starting the companion takes seconds. Never show an empty box meanwhile: show what was there the last time (`settings`, `ai`, `library`, `channels` in `chrome.storage.local`), or a placeholder (`.loading`), or say what is being waited for.
+- Of a switch, only its name and the switch itself react to a click, not the text below.
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
 - On pages without a video, the panel shows only the Videos and Settings tabs, and does not start the companion. The Videos tab is on every page; its list is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
 - A click on a transcript line starts 1 s early (`LEAD`), or the first word is cut off.

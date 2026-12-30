@@ -23,8 +23,8 @@ export function toSrt(t: Transcript): string {
 }
 
 /** A name Windows accepts. */
-export function fileName(v: Video): string {
-  const name = [v.channel, v.title].filter(Boolean).join(" - ")
+export function fileName(v: Video, words = ""): string {
+  const name = [words && `Lines with ${words.slice(0, 40)}`, v.channel, v.title].filter(Boolean).join(" - ")
     .replace(/[<>:"/\\|?*\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
   const part = v.state === "ready" ? "" : `, first ${v.coverage?.percent ?? 0} percent`;
   return `${name || "Transcript"} (${v.id}${part}).srt`;

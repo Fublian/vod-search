@@ -262,7 +262,10 @@ async function search(query: string, start = false) {
     return;
   }
   const where = { channels: [...chosen.values()], ...at };
-  $("all-outcome").textContent = "Searching...";
+  // The companion may still have to start, so show right away that something happens.
+  if (start && mode === "ai") prepare("Starting", "One moment, the search is being prepared.");
+  else $("all-outcome").textContent = "Searching...";
+  $("all-outcome").classList.add("wait");
   try {
     if (mode === "ai") return await known(mine, query, where, start);
     const answer = await api.searchAll(query, where);
@@ -274,7 +277,12 @@ async function search(query: string, start = false) {
     cover(answer, "Searched what was said, by words.");
     $("all-longer").hidden = n > 0 || when.value === "any";
   } catch (e) {
-    if (mine === searches) $("all-outcome").textContent = message(e);
+    if (mine !== searches) return;
+    working(false);
+    $("all-ai").hidden = true;
+    $("all-outcome").textContent = message(e);
+  } finally {
+    if (mine === searches) $("all-outcome").classList.remove("wait");
   }
 }
 
@@ -307,10 +315,10 @@ async function known(mine: number, query: string, where: Where, start = false) {
   if (read) cover(about, "The AI reads the most likely parts of each video, not everything.");
   $("all-longer").hidden = about.searched > 0 || when.value === "any";
   $("all-ai").hidden = !about.unread;
-  if (!about.unread) return;
+  if (!about.unread) return working(false);
 
   const { ready } = about.ai, button = $<HTMLButtonElement>("all-ask");
-  if (start && ready) return ask(mine, query, where);
+  if (start && ready) return ask(mine, query, where, about.unread);
   const text = await cost(about);
   if (mine !== searches) return;
   working(false);
@@ -320,7 +328,7 @@ async function known(mine: number, query: string, where: Where, start = false) {
   $("all-ai-text").textContent = !ready ? "AI finds a subject even if the word itself is never said. Install one on this PC, or use your own key."
     : text;
   button.textContent = !ready ? "Set up AI" : read ? "Continue" : "Start AI search";
-  button.onclick = () => (ready ? void ask(mine, query, where) : setUp());
+  button.onclick = () => (ready ? void ask(mine, query, where, about.unread) : setUp());
 }
 
 /** Seconds a video took the last time, for each AI that is not on this PC. For that one we measured it: a second for 1,000 tokens, and a few to start. */
@@ -338,11 +346,26 @@ function working(on: boolean) {
   $<HTMLButtonElement>("all-stop").disabled = false;
 }
 
-async function ask(mine: number, query: string, where: Where) {
+/** Before the first video is read. text says why it takes a moment. */
+function prepare(left: string, text: string, videos = 0) {
   working(true);
+  $("all-ai").hidden = false;
+  $("all-step").textContent = videos ? `Getting ready to read ${many(videos, "video")}` : "Getting ready";
+  $("all-left").textContent = left;
+  $("all-ai-text").textContent = text;
+  $("all-ai-text").title = "";
+}
+
+const WHY: Record<string, string> = {
+  "Starting the AI": "The AI is loading. On this PC that takes a few seconds each time, so it does not stay in memory.",
+  "Pausing the transcription": "The graphics card finishes the part it is transcribing. Then this search goes first.",
+  "Thinking of related words": "The AI first thinks of other words people may use for this, so it finds more.",
+};
+
+async function ask(mine: number, query: string, where: Where, videos: number) {
+  prepare("Starting", "One moment, the search is being prepared.", videos);
+  $("all-outcome").classList.remove("wait");
   $("all-outcome").textContent = found.length ? `Found in ${many(found.length, "video")} so far` : "Nothing found yet";
-  $("all-step").textContent = "Starting";
-  $("all-left").textContent = $("all-ai-text").textContent = "";
   $("all-progress").removeAttribute("value"); // moves, until the first video is done
   let notice = "";
   const began = Date.now();
@@ -356,12 +379,16 @@ async function ask(mine: number, query: string, where: Where) {
       }
       running = search.id;
       const part = 100 * (search.fraction ?? 0), seconds = Math.round((Date.now() - began) / 1000);
-      $("all-step").textContent = search.step;
-      $("all-left").textContent = search.done ? `${Math.floor(part)}%${timeLeft(search.left)}` : `${seconds} s so far`; // always something that moves
+      const passed = seconds < 5 ? "" : `, ${seconds} s so far`; // something that moves
+      if (search.reading) {
+        $("all-step").textContent = search.step;
+        $("all-left").textContent = search.done ? `${Math.floor(part)}%${timeLeft(search.left)}` : `The time left is known after this one${passed}`;
+      } else {
+        prepare(search.step + passed, WHY[search.step] ?? "One moment, the search is being prepared.", videos);
+      }
       if (part) $<HTMLProgressElement>("all-progress").value = part;
       const { title, channel } = search.reading ?? {};
-      $("all-ai-text").textContent = title ? [channel, title].filter(Boolean).join(": ") : "";
-      $("all-ai-text").title = title ?? "";
+      if (title) $("all-ai-text").textContent = $("all-ai-text").title = [channel, title].filter(Boolean).join(": ");
       if (search.result) {
         show(search.result.videos);
         $("all-outcome").textContent = found.length ? `Found in ${many(found.length, "video")} so far` : "Nothing found yet";
@@ -385,8 +412,9 @@ async function ask(mine: number, query: string, where: Where) {
 
 $("all-stop").onclick = () => {
   $<HTMLButtonElement>("all-stop").disabled = true;
+  if (!running) return clear(); // it was not started yet
   $("all-step").textContent = "Stopping";
-  if (running) void api.stopAISearch(running).catch(() => {});
+  void api.stopAISearch(running).catch(() => {});
 };
 
 // ---------- results ----------

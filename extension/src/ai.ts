@@ -14,12 +14,24 @@ export function onChange(action: (ai: AI) => void) {
   changed = action;
 }
 
+let drawn = "";
+
+/** What was shown the last time is there at once, because starting the companion can take seconds. */
+export async function showAI() {
+  const known = (await chrome.storage.local.get("ai")).ai as AI | undefined; // it never holds a key
+  if (known && !drawn) draw(known);
+  await updateAI();
+}
+
 export async function updateAI(request: () => Promise<AI> = api.getAI) {
   try {
     const ai = await request();
+    void chrome.storage.local.set({ ai });
+    if (request !== api.getAI) drawn = ""; // after a change, also when the answer looks the same: a pasted key must go
     draw(ai);
     changed(ai);
   } catch (e) {
+    $("ai-loading").hidden = true;
     say(message(e), true);
   }
 }
@@ -38,7 +50,13 @@ choose.onchange = () => {
 
 function draw(ai: AI) {
   clearTimeout(poll);
+  if (ai.local.state === "downloading") poll = setTimeout(() => void updateAI(), 1000);
   shown ||= ai.active;
+  const now = JSON.stringify([ai, shown, models[shown]]);
+  if (now === drawn && !ai.local.error) return; // what is being typed stays
+  drawn = now;
+  $("ai-loading").hidden = true;
+  choose.hidden = false;
   const p = ai.providers.find((one) => one.id === shown)!;
   choose.replaceChildren(...ai.providers.map((one) =>
     new Option((one.id === "local" ? `Local AI on this PC (${ai.local.model})` : one.label)
@@ -55,7 +73,6 @@ function draw(ai: AI) {
   }
   // Do not take away what is being typed when only the download progress changed.
   $("ai-setup").replaceChildren(...parts);
-  if (ai.local.state === "downloading") poll = setTimeout(() => void updateAI(), 1000);
 }
 
 function button(text: string, work: () => Promise<void>, primary = false): HTMLButtonElement {
