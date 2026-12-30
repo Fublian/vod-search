@@ -1,10 +1,11 @@
-/** Buttons to show or hide the channels of a platform. All are on at first. */
+/** Buttons to show or hide the channels of a platform. All are on at first, and the choice is remembered. */
 import { $, element, picture } from "./dom.js";
 
 export const SITE_NAMES: Record<string, string> = { twitch: "Twitch", youtube: "YouTube", kick: "Kick" };
 
 export function platformFilter(id: string, changed: () => void) {
-  const off = new Set<string>(), counts = new Map<string, HTMLElement>();
+  const off = new Set<string>(), counts = new Map<string, HTMLElement>(), shows: (() => void)[] = [];
+  const remembered = `${id}-off`;
   for (const [site, label] of Object.entries(SITE_NAMES)) {
     const button = element("button", "platform"), count = element("small");
     button.append(picture(`logo-${site}`, `logo ${site}`), element("span", "", label), count);
@@ -14,13 +15,21 @@ export function platformFilter(id: string, changed: () => void) {
       button.title = off.has(site) ? `Show ${label} again` : `Hide ${label}`;
     };
     show();
+    shows.push(show);
     button.onclick = () => {
       if (!off.delete(site)) off.add(site);
       show();
+      void chrome.storage.local.set({ [remembered]: [...off] });
       changed();
     };
     $(id).append(button);
   }
+  void chrome.storage.local.get(remembered).then((stored) => {
+    for (const site of (stored[remembered] as string[] | undefined) ?? []) off.add(site);
+    if (!off.size) return;
+    for (const show of shows) show();
+    changed();
+  });
   return {
     /** For something new in the list, which would be hidden otherwise. */
     show(site: string) {

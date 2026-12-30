@@ -159,7 +159,8 @@ class Jobs:
         """How many videos are done before this one gets its turn."""
         with self.changed:
             everything = self.queue + self.later
-            return everything.index(key) + len(self.active) if key in everything else 0
+            running = [r for r in self.active.values() if not r.yielding]  # one that makes room is about to stop
+            return everything.index(key) + len(running) if key in everything else 0
 
     def add(self, conn, site, site_id):
         key = (site, site_id)

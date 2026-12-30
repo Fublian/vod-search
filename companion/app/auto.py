@@ -90,15 +90,23 @@ def sync(conn, jobs, looking, on):
 
 
 def _progress(conn, jobs) -> tuple[dict | None, list, float]:
-    """The video that is being done, those that wait, and how many seconds of video that is together."""
+    """The video that is being done, those that wait, and how many seconds of video that is together.
+    While automatic videos wait, what the user asked for is in it too, because that goes first."""
+    active, later = list(jobs.active.items()), list(jobs.later)
+    if not later and not any(r.auto for _, r in active):
+        return None, [], 0
     current, waiting, left = None, [], 0
-    runs = [(k, r) for k, r in list(jobs.active.items()) if r.auto]
-    for key, run in [*runs, *((k, None) for k in list(jobs.later))]:
+    # In the order they are done. One that makes room goes on after what the user asked for.
+    runs = sorted(active, key=lambda item: (item[1].yielding, item[1].auto))
+    first, paused = [i for i in runs if not i[1].yielding], [k for k, r in runs if r.yielding]
+    for key, run in [*first, *((k, None) for k in [*jobs.queue, *paused, *later])]:
         video = db.find_video(conn, *key)
         if not video:
             continue
-        about = {"site": key[0], "id": key[1], "title": video["title"], "channel": video["channel"]}
-        left += max(0, (video["duration_s"] or 0) - db.transcribed_until(conn, video["id"]))
+        done, duration = db.transcribed_until(conn, video["id"]), video["duration_s"] or 0
+        about = {"site": key[0], "id": key[1], "title": video["title"], "channel": video["channel"], "asked": not video["auto"],
+                 "percent": min(99, round(100 * done / duration)) if duration else 0}
+        left += max(0, duration - done)
         if run:
             about |= {"state": video["state"], "percent": round(100 * run.fraction), "left": run.seconds_left()}
         if run and not current:

@@ -131,7 +131,8 @@ export interface Where { channels: { site: string; channel: string }[]; since: n
 
 export interface Channel { site: string; login: string; name: string; auto: boolean; error: string | null; checked_at: number | null; waiting: number }
 /** A video of a selected channel. Without a state it still waits. */
-export interface Doing extends VideoKey { title: string | null; channel: string | null; state?: State; percent?: number; left?: number | null }
+export interface Doing extends VideoKey { title: string | null; channel: string | null; state?: State; percent: number; left?: number | null;
+  asked: boolean } // by the user, so it goes before the others
 export interface Channels { when_away: boolean; away_minutes: number; days: number; waiting: number; channels: Channel[]; added?: number;
   videos: Doing[]; left: number; // seconds of video still to do
   current: Doing | null;

@@ -28,6 +28,7 @@ export async function updateLibrary(start = false) {
 function draw(items: Item[]) {
   $("library").hidden = items.length === 0;
   $("how").hidden = items.length > 0;
+  $("library-count").textContent = String(items.length);
   const now = JSON.stringify(items);
   if (now === shown) return;
   shown = now;

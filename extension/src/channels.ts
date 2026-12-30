@@ -37,10 +37,12 @@ async function keep(next: Channels) {
 
 function draw(next: Channels | null) {
   const all = next?.channels ?? [];
-  $("channels-note").textContent = "New videos of the channels you switch on are transcribed automatically"
+  $("channels-note").textContent = "New videos of those you switch on are transcribed automatically"
     + (next?.when_away === false ? "." : `, while you are away: when nobody has used the mouse or keyboard for ${next?.away_minutes ?? 10} minutes and nothing is full-screen.`)
     + " You can change this under Settings.";
   $("channels").hidden = !all.length;
+  $("channels-intro").hidden = all.length > 0;
+  $("channels-count").textContent = `${all.filter((c) => c.auto).length} of ${all.length} on`;
   drawSync(next, all.filter((c) => c.auto));
   const as = JSON.stringify([all.map((c) => ({ ...c, checked_at: c.checked_at && Math.floor((Date.now() / 1000 - c.checked_at) / 60) })), order.length]);
   if (as === shown) return;
@@ -68,6 +70,7 @@ function work(seconds: number): string {
 function situation(now: Channels, on: Channel[]): [title: string, text: string] {
   const { current, waiting } = now;
   const all = `${videos(waiting)} waiting`, inTotal = `This takes ${work(now.left)} in total.`;
+  if (current?.asked) return [`${videos(waiting + 1)} to do`, "What you asked for goes first. After that, the others go on where they were."];
   if (current) return [`${videos(waiting + 1)} to do`, waiting ? `Takes ${work(now.left)} in total.` : "This is the last one."];
   if (now.full_screen) return ["Paused", `Something is full-screen, maybe a game, so the graphics card is left alone. It goes on after that. ${all}.`];
   if (waiting && now.busy) return [all, "The video you asked for goes first."];
@@ -92,7 +95,7 @@ function drawSync(next: Channels | null, on: Channel[]) {
   button.onclick = () => void change(button, () => api.sync(!next.syncing));
   const bar = $<HTMLProgressElement>("sync-progress");
   bar.hidden = !next.current && !(next.syncing && !next.full_screen);
-  if (next.current) bar.value = next.current.percent ?? 0;
+  if (next.current) bar.value = next.current.percent;
   else bar.removeAttribute("value");
   // The one being done is always in view. Between two videos the next one is there already, so nothing moves.
   const [first, ...rest] = [...(next.current ? [next.current] : []), ...(next.videos ?? [])];
@@ -121,7 +124,7 @@ function doingRow(v: Doing): HTMLElement {
   open.dataset.id = `${v.site}/${v.id}`;
   text.append(element("b", "", v.title ?? v.id), element("small"));
   ring.append(picture(`logo-${v.site}`, `logo ${v.site}`));
-  open.append(text, element("span", "percent"), ring);
+  open.append(ring, text, element("span", "percent"));
   open.title = `Open "${v.title ?? v.id}"`;
   open.onclick = () => void openVideo(v);
   return open;
@@ -130,9 +133,9 @@ function doingRow(v: Doing): HTMLElement {
 function showProgress(row: HTMLElement, v: Doing) {
   const doing = v.state === "downloading" ? "downloading" : v.state === "transcribing" ? "transcribing" : "";
   row.className = `open doing ${doing}`;
-  row.querySelector("small")!.textContent = [v.channel, doing ? `${doing}${timeLeft(v.left)}` : "waiting"].filter(Boolean).join(", ");
-  row.querySelector(".percent")!.textContent = doing ? `${v.percent ?? 0}%` : "";
-  row.querySelector<HTMLElement>(".ring")!.style.setProperty("--done", String(doing ? v.percent ?? 0 : 0));
+  row.querySelector("small")!.textContent = [v.asked ? "you asked for this" : v.channel, doing ? `${doing}${timeLeft(v.left)}` : v.percent && !v.asked ? `paused at ${v.percent}%` : v.asked ? "next" : "waiting"].filter(Boolean).join(", ");
+  row.querySelector(".percent")!.textContent = doing ? `${v.percent}%` : "";
+  row.querySelector<HTMLElement>(".ring")!.style.setProperty("--done", String(v.percent));
 }
 
 function ago(time: number): string {

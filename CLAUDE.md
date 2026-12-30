@@ -46,6 +46,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 **Panel look**
 - The icons in `extension/*.png` are drawn by a script: look at every size after drawing them. The one of 16 pixels has no play mark, because that blurs.
 - Our own colours: aqua on blue-grey. Purple, red and green belong to Twitch, YouTube and Kick; orange means the graphics card is in use. All colours are at the top of `sidepanel.css`; the badge has its own in `background.ts`.
+- Every part of a tab is a card (`section` or `.box`) with one `h2`; logo first, then the text. Menus and folding parts share one arrow (`--down`), and buttons in a card take their colour from `--button`.
 - Nothing may move or appear where another button was: room for scroll bars and the matches row is always kept.
 - On pages without a video, the panel shows only the Videos and Settings tabs, and does not start the companion. The Videos tab is on every page; its list is remembered in `chrome.storage.local` (`library.ts`); only the very first time, or to delete one, the companion is started.
 - A click on a transcript line starts 1 s early (`LEAD`), or the first word is cut off.
@@ -98,6 +99,7 @@ The extension ID comes from `key` in `extension/manifest.json` and is repeated i
 - The followed page may end up at another address of the same section (`INSIDE` in `follows.ts`). Another extension's pop-up (7TV on Kick) freezes the page; that time does not count.
 - Followed channels are read from the site's own page in the user's browser. Never read cookies or login tokens.
 - Automatic videos wait in `Jobs.later`, make room for everything the user asks for, and by default use the graphics card only when the user is away (no input for 10 minutes, nothing full-screen). `_watch_user` frees it within about a second; keep it that way, the user games on this PC. Captions need no graphics card, so those are read at any time.
+- What the user asks for (also Get the newest part) stops the automatic video after its current part and goes first, with the same loaded model; that video then goes on where it was. The sync list shows it (`asked`).
 - **Sync now** (`Jobs.sync`) does what waits without waiting for the user to be away, newest first, until it is done. It still pauses for anything full-screen, and does not survive a restart. The Channels part shows what is going on (`auto.describe`, `situation` in `channels.ts`).
 - `auto_seen` keeps a deleted video from coming back. A failure leaves no trace in the list and is tried 5 times.
 - `background.ts` starts the companion every 30 minutes to look, unless the user closed it. It stops after 3 minutes if there is nothing to do.

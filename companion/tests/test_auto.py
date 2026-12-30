@@ -210,3 +210,19 @@ def test_stop_syncing(jobs, work, conn, away):  # noqa: F811
 
 def test_windows_answers():
     assert presence.idle_seconds() >= 0 and presence.full_screen() in (True, False)
+
+
+def test_a_sync_shows_what_the_user_asked_for_and_does_one_at_a_time(jobs, work, conn, away):  # noqa: F811
+    later(jobs, conn, "1", "2")
+    jobs.sync_now(True)
+    wait(lambda: work.started == ["1"])
+    assert not auto.describe(conn, jobs)["current"]["asked"]
+    jobs.add(conn, "twitch", "9")
+    wait(lambda: work.started == ["1", "9"])
+    told = auto.describe(conn, jobs)
+    assert told["current"]["id"] == "9" and told["current"]["asked"] and [v["id"] for v in told["videos"]] == ["1", "2"]
+    assert list(jobs.active) == [("twitch", "9")] and len(FakeTranscriber.made) == 1  # the same model, never two
+    work.go.set()
+    wait(lambda: not jobs.active and not jobs.later)
+    assert work.started == ["1", "9", "1", "2"] or work.started == ["1", "9", "2", "1"]
+    assert auto.describe(conn, jobs)["current"] is None
