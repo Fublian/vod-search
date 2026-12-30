@@ -264,6 +264,12 @@ h1 { font-size: 17px; margin: 14px 0 4px; }
 .doing b, .doing small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .doing b { font-weight: 500; font-size: 13px; }
 .doing small { color: var(--soft); font-size: 12px; font-variant-numeric: tabular-nums; }
+.video small.byline, .doing small.byline { display: flex; align-items: center; gap: 7px; min-height: 18px; }
+.byline > * { white-space: nowrap; }
+.by { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: color-mix(in srgb, var(--text), var(--soft) 35%); font-weight: 550; }
+.state { flex: none; padding: 0 7px; border-radius: 99px; font-size: 11px; line-height: 16px; background: color-mix(in srgb, var(--soft), transparent 82%); }
+.state.busy { color: var(--accent); background: color-mix(in srgb, var(--accent), transparent 85%); }
+.rest { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .percent { flex: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 /* The logo of the platform, with a ring around it that fills up. */
 @property --done { syntax: "<number>"; inherits: true; initial-value: 0; }

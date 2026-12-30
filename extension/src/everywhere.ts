@@ -2,7 +2,7 @@
 import * as api from "./api.js";
 import type { Channels, Found, Item, Searched, VideoKey, Where } from "./api.js";
 import { card } from "./card.js";
-import { $, element, message, picture, timeLeft } from "./dom.js";
+import { $, byline, element, message, picture, timeLeft } from "./dom.js";
 import { onLibrary } from "./library.js";
 import { platformFilter } from "./platforms.js";
 import { openVideo } from "./sites.js";
@@ -453,7 +453,7 @@ function block(v: Found): HTMLElement {
   const box = element("div", "found"), head = element("div", "video"), open = element("button", "open"), text = element("span");
   const date = v.published ? new Date(v.published * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "";
   const title = v.title ?? `Video ${v.id}`;
-  text.append(element("b", "", title), element("small", "", [v.channel, date, many(v.count, "place"),
+  text.append(element("b", "", title), byline(v.channel, "", [date, many(v.count, "place"),
     v.exact ? "" : "close spelling only", v.percent < 100 ? `${v.percent}% transcribed` : ""].filter(Boolean).join(", ")));
   open.append(picture(`logo-${v.site}`, `logo ${v.site}`), text);
   open.title = title;

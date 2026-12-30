@@ -1,7 +1,7 @@
 /** Channels: those the user follows or added. New videos of the selected ones are transcribed automatically. */
 import * as api from "./api.js";
 import type { Channel, Channels, Doing } from "./api.js";
-import { $, element, message, picture, timeLeft } from "./dom.js";
+import { $, byline, element, message, picture, timeLeft } from "./dom.js";
 import { readFollows } from "./follows.js";
 import { platformFilter, SITE_NAMES } from "./platforms.js";
 import { openVideo } from "./sites.js";
@@ -133,7 +133,8 @@ function doingRow(v: Doing): HTMLElement {
 function showProgress(row: HTMLElement, v: Doing) {
   const doing = v.state === "downloading" ? "downloading" : v.state === "transcribing" ? "transcribing" : "";
   row.className = `open doing ${doing}`;
-  row.querySelector("small")!.textContent = [v.asked ? "you asked for this" : v.channel, doing ? `${doing}${timeLeft(v.left)}` : v.percent && !v.asked ? `paused at ${v.percent}%` : v.asked ? "next" : "waiting"].filter(Boolean).join(", ");
+  const state = doing ? doing[0]!.toUpperCase() + doing.slice(1) : v.asked ? "Next" : v.percent ? `Paused at ${v.percent}%` : "Waiting";
+  row.querySelector("small")!.replaceWith(byline(v.channel, state, doing ? timeLeft(v.left).slice(2) : "", doing !== ""));
   row.querySelector(".percent")!.textContent = doing ? `${v.percent}%` : "";
   row.querySelector<HTMLElement>(".ring")!.style.setProperty("--done", String(v.percent));
 }

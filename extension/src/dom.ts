@@ -21,6 +21,15 @@ export function picture(id: string, className = ""): SVGElement {
   return svg;
 }
 
+/** The line under a title: whose video it is, what happens with it as a label, and the rest. */
+export function byline(channel: string | null, state = "", rest = "", busy = false) {
+  const line = element("small", "byline");
+  if (channel) line.append(element("span", "by", channel));
+  if (state) line.append(element("span", busy ? "state busy" : "state", state));
+  if (rest) line.append(element("span", "rest", rest));
+  return line;
+}
+
 export function clock(seconds: number): string {
   const s = Math.floor(seconds);
   const two = (n: number) => String(n).padStart(2, "0");

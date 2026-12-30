@@ -1,7 +1,7 @@
 /** The list of transcribed videos. It is remembered, so showing it does not start the companion. */
 import * as api from "./api.js";
 import type { Item } from "./api.js";
-import { $, clock, element, message, picture } from "./dom.js";
+import { $, byline, clock, element, message, picture } from "./dom.js";
 import { openVideo } from "./sites.js";
 
 const list = $("library-list");
@@ -53,11 +53,11 @@ function filter() {
   $("library-none").hidden = left > 0;
 }
 
-function about(item: Item): string {
+function about(item: Item) {
   const working = api.isWorking(item.state);
-  const state = item.state === "waiting" ? `${item.percent}%, goes on when you are away` : working ? (item.state === "queued" ? "in the queue" : `${item.percent}%`)
-    : item.state === "failed" ? "failed" : item.state === "cancelled" ? `stopped at ${item.percent}%` : item.live ? "live" : "";
-  return [item.channel, item.duration && !item.live ? clock(item.duration) : "", state].filter(Boolean).join(", ");
+  const state = item.state === "waiting" ? `Waiting at ${item.percent}%` : working ? (item.state === "queued" ? "In the queue" : `Transcribing, ${item.percent}%`)
+    : item.state === "failed" ? "Failed" : item.state === "cancelled" ? `Stopped at ${item.percent}%` : item.live ? "Live" : "";
+  return byline(item.channel, state, item.duration && !item.live ? clock(item.duration) : "", working && item.state !== "queued");
 }
 
 function row(item: Item): HTMLElement {
@@ -66,7 +66,7 @@ function row(item: Item): HTMLElement {
   const open = element("button", "open");
   const text = element("span");
   const title = item.title ?? `Video ${item.id}`;
-  text.append(element("b", "", title), element("small", "", about(item)));
+  text.append(element("b", "", title), about(item));
   open.append(picture(`logo-${item.site}`, `logo ${item.site}`), text);
   open.title = title;
   open.onclick = () => void show(item);
