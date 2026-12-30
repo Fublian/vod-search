@@ -8,7 +8,7 @@ const PAGES: Record<string, string> = {
 /** The page may have another address in the end, such as /following/channels. Anywhere else means: not logged in. */
 const INSIDE: Record<string, string> = { twitch: "/directory/following", youtube: "/feed/channels", kick: "/following" };
 
-export interface Follow { login: string; name: string }
+interface Follow { login: string; name: string }
 
 /** Runs inside the page. Scrolls on until no more channels appear. */
 async function read(site: string, inside: string): Promise<Follow[] | "login"> {

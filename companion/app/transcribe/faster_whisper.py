@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from ..db import Segment
-from .base import Transcriber
+from .base import NoGraphicsCard, Transcriber
 
 PAUSE = 1.5  # a longer pause between two words starts a new segment
 
@@ -30,6 +30,10 @@ class FasterWhisper(Transcriber):
         # ctranslate2 looks for the CUDA libraries on PATH.
         nvidia = Path(sys.prefix) / "Lib" / "site-packages" / "nvidia"
         os.environ["PATH"] = os.pathsep.join([*map(str, nvidia.glob("*/bin")), os.environ["PATH"]])
+        import ctranslate2
+        if not ctranslate2.get_cuda_device_count():
+            raise NoGraphicsCard("Transcribing needs an NVIDIA graphics card, and none was found. If this PC has one, update its driver. "
+                                 "YouTube videos with captions work without.")
         from faster_whisper import BatchedInferencePipeline, WhisperModel
         self.name = f"whisper:{model}"
         self.settings = settings

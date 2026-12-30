@@ -76,7 +76,7 @@ function readTime(): number | null {
   return video && Number.isFinite(video.duration) ? video.currentTime : null; // a live player counts from when it was opened
 }
 
-export type WentBack = "yes" | "no bar" | "bar did nothing";
+type WentBack = "yes" | "no bar" | "bar did nothing";
 
 /** On the live page of a channel. Using the page's own bar makes it play the recording, and then we can set the exact time.
  *  Twitch only gives this bar to some viewers, and does not say how long the stream is: that is what length is for. */

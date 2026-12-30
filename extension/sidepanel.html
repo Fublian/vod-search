@@ -48,7 +48,7 @@
   </div>
 
   <main id="home-view" role="tabpanel" aria-labelledby="tab-home" hidden>
-    <div id="parts" class="switch" role="radiogroup" aria-label="What to show">
+    <div id="parts" class="pages" role="radiogroup" aria-label="What to show">
       <label><input type="radio" name="part" value="videos" checked> Your videos</label>
       <label><input type="radio" name="part" value="all"> Search all</label>
       <label><input type="radio" name="part" value="channels"> Channels</label>
@@ -108,9 +108,9 @@
           <option value="dates">Choose dates...</option>
         </select>
         <button id="all-pick" aria-expanded="false" aria-controls="all-picker"><span id="all-pick-text">All channels</span></button>
-        <div id="all-picker" role="group" aria-label="Which channels" hidden>
+        <div id="all-picker" class="menu" role="group" aria-label="Which channels" hidden>
           <div id="pick-platforms" class="platforms" role="group" aria-label="Platforms"></div>
-          <input id="pick-filter" class="wide" type="search" maxlength="100" placeholder="Find a channel" aria-label="Find a channel">
+          <input id="pick-filter" class="wide" type="search" maxlength="100" placeholder="Filter channels" aria-label="Filter channels">
           <div id="pick-list"></div>
           <p id="pick-none" class="note nothing" role="status" hidden></p>
           <div id="pick-end">
@@ -190,7 +190,7 @@
     <p id="search-empty" class="note">You can search as soon as the first part of a video is transcribed.</p>
     <div id="scope" hidden>
       <span id="scope-what"></span>
-      <button id="scope-all" title="Search this subject in all transcribed videos">Search all videos</button>
+      <button id="scope-all" class="small" title="Search this subject in all transcribed videos">Search all videos</button>
     </div>
     <form id="search" hidden>
       <input id="query" type="search" maxlength="200" placeholder="What was talked about?" aria-label="Subject" required>
@@ -237,13 +237,13 @@
     <div id="find" hidden>
       <input id="find-text" type="search" maxlength="100" placeholder="Find in transcript" aria-label="Find in transcript">
       <button id="download" title="Download the transcript with timestamps (.srt)" aria-haspopup="true" aria-expanded="false">Download</button>
-      <div id="download-choice" role="group" aria-label="What to download" hidden>
+      <div id="download-choice" class="menu" role="group" aria-label="What to download" hidden>
         <button id="download-all"><b>Whole transcript</b><small></small></button>
         <button id="download-found"><b>Only what was found</b><small></small></button>
       </div>
       <div id="find-row">
         <span id="find-count" role="status"></span>
-        <button id="find-toggle" hidden></button>
+        <button id="find-toggle" class="small" hidden></button>
       </div>
     </div>
     <div id="line-area">
@@ -272,7 +272,11 @@
       <section class="loading" role="status" aria-label="Loading"><i></i><i></i><i></i></section>
       <section class="loading"><i></i><i></i><i></i></section>
     </div>
-    <button id="settings-reset">Restore recommended settings</button>
+    <section>
+      <h2>Recommended settings</h2>
+      <p class="note">Puts the settings above back to what is recommended. Which AI you use stays the same.</p>
+      <button id="settings-reset">Restore recommended settings</button>
+    </section>
     <section id="this-video">
       <h2>This video</h2>
       <div id="captions" hidden>

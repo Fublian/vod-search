@@ -23,7 +23,7 @@ export async function showAI() {
   await updateAI();
 }
 
-export async function updateAI(request: () => Promise<AI> = api.getAI) {
+async function updateAI(request: () => Promise<AI> = api.getAI) {
   try {
     const ai = await request();
     void chrome.storage.local.set({ ai });

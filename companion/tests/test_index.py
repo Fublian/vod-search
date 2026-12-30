@@ -319,3 +319,12 @@ def test_older_library_gets_the_new_column(data):
         conn = db.connect(data / "old.db")
         assert db.find_video(conn, "twitch", "1")["live"] == 0
         conn.close()
+
+
+def test_a_pc_without_nvidia_card_gets_a_clear_message(monkeypatch):
+    import ctranslate2
+    from app.transcribe.base import NoGraphicsCard
+    from app.transcribe.faster_whisper import FasterWhisper
+    monkeypatch.setattr(ctranslate2, "get_cuda_device_count", lambda: 0)
+    with pytest.raises(NoGraphicsCard, match="NVIDIA"):
+        FasterWhisper(config.load())

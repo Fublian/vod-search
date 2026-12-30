@@ -1,23 +1,21 @@
 .venv/
 node_modules/
 __pycache__/
-dist/
+.pytest_cache/
 
-# local data: audio, transcripts, tokens, logs
+# compiled from extension/src by setup.ps1
+extension/js/
+
+# written by launcher/install.ps1, contains paths of this PC
+launcher/host.json
+launcher/launcher.bat
+
+# never in git: audio, transcripts, tokens, logs, personal notes
 data/
+notes/
+CLAUDE.local.md
 *.db
 *.db-*
 *.log
 *.pem
 .env
-
-# written by phase0/launcher/install.ps1 (contains local paths)
-phase0/launcher/host.json
-phase0/launcher/launcher.bat
-
-# written by launcher/install.ps1
-launcher/host.json
-launcher/launcher.bat
-
-# compiled from extension/src
-extension/js/

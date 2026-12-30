@@ -218,7 +218,7 @@ function filter() {
 // ---------- adding ----------
 
 /** What somebody may type or paste: a name, @name or the address of the channel. */
-export function loginFrom(site: string, typed: string): string {
+function loginFrom(site: string, typed: string): string {
   const text = decodeURIComponent(typed.trim().replace(/%(?![0-9a-f]{2})/gi, "%25")).replace(/^(?:https?:\/\/)?(?:www\.|m\.)?(?:twitch\.tv|youtube\.com|kick\.com)\/(?:channel\/|c\/)?/i, "")
     .replace(/[/?#].*$/, "").replace(/\s+/g, "");
   if (site !== "youtube") return text.replace(/^@/, "").toLowerCase();

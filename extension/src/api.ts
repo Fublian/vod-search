@@ -14,6 +14,7 @@ export type State =
 export interface Video extends VideoKey {
   state: State; title?: string | null; channel?: string | null; error?: string | null;
   source?: string | null; // "whisper:turbo", "youtube:auto" or "youtube:captions"
+  published?: number | null; // Unix time
   progress?: number; left?: number | null; // seconds until this state is done, once that is known
   ahead?: number; // videos that are done before this one
   auto?: boolean; // it was added because its channel is selected
@@ -83,7 +84,7 @@ export async function launch(): Promise<Connection> {
   return made;
 }
 
-export function connect(): Promise<Connection> {
+function connect(): Promise<Connection> {
   connection ??= launch().catch((e) => {
     connection = null;
     throw e;

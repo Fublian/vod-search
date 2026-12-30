@@ -1,4 +1,4 @@
-"""Text mode: words, close spellings and, separately, related moments. The result follows design section 6."""
+"""Text mode: words, close spellings and, separately, related moments."""
 from .. import db
 from .chat import chat_only
 from .fuzzy import find_close
@@ -10,7 +10,6 @@ QUOTES = 3
 QUOTE_WORDS = 30
 # On the first test VOD, subjects that came up scored 0.62 to 0.71 at best and absent ones 0.58 to 0.66.
 # The two overlap, so this only removes the worst and related moments never count as an answer.
-# To be tuned on the Phase 2 test set.
 MINIMUM_RELATED = 0.62
 
 

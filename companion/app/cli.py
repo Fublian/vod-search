@@ -20,7 +20,7 @@ def find_site(link):
         site_id = site.parse_url(link)
         if site_id:
             return site, site_id
-    raise SiteError("That is not a link to a Twitch VOD or YouTube video. It should look like "
+    raise SiteError("That is not a link to a Twitch or Kick VOD, or a YouTube video. It should look like "
                     "https://www.twitch.tv/videos/1234567890 or https://www.youtube.com/watch?v=abcdefghijk")
 
 

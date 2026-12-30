@@ -1,4 +1,4 @@
-"""The SQLite library. Only choices that differ from the defaults are explained here; see design section 7."""
+"""The SQLite library. Only choices that differ from the defaults are explained here."""
 import json
 import sqlite3
 from dataclasses import dataclass, field

@@ -14,7 +14,7 @@ import sys
 import numpy as np
 
 from .. import config, db
-from .base import Cancelled, Transcriber
+from .base import Cancelled, NoGraphicsCard, Transcriber
 
 
 def _send(pipe, message, extra=b""):
@@ -82,7 +82,7 @@ def main():
                         for s in transcriber.transcribe(audio)]
             _send(replies, {"segments": segments})
         except Exception as e:
-            _send(replies, {"error": f"{type(e).__name__}: {e}"})
+            _send(replies, {"error": str(e) if isinstance(e, NoGraphicsCard) else f"{type(e).__name__}: {e}"})
 
 
 if __name__ == "__main__":
