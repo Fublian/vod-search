@@ -127,3 +127,7 @@ Built with [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [yt-dlp]
 [llama.cpp](https://github.com/ggml-org/llama.cpp), [fastembed](https://github.com/qdrant/fastembed) and
 [TwitchDownloader](https://github.com/lay295/TwitchDownloader). Logos from [Simple Icons](https://simpleicons.org).
 Twitch, YouTube and Kick are trademarks of their owners; this project is not connected to them.
+
+## Licence
+
+[MIT](LICENSE). The programs and models that `setup.ps1` and the panel download have their own licences.
