@@ -15,6 +15,7 @@ from app.ai import find as finding, install, providers, searches
 from app.ai.base import AIError, Provider, parse
 from app.ai.find import Place, Places, Terms
 from app.ai.openai_compatible import OpenAICompatible
+from app.search.text import search
 
 SEARCH = {"site": "twitch", "id": "1", "query": "pets"}
 
@@ -301,6 +302,41 @@ def test_ai_in_all_videos_stops(client, three, monkeypatch):
     monkeypatch.setattr(searches, "UNWATCHED", -1)  # the panel was closed
     three(FakeAI(place(0, 0)))
     assert finish(client, client.post(ALL, json={"query": "pets", "start": True}).json())["state"] == "stopped"
+
+
+def test_only_the_new_part_of_a_live_stream_is_read(conn, video, keys):
+    v, ai = video(spoken(10, "my dog is great"), spoken(900, "a dog again"), spoken(980, "that dog of mine")), FakeAI(place(0, 0), place(2, 2))
+    embedder, settings = FakeEmbedder(), config.load()
+
+    def ask():
+        key = searches.cache_key(conn, v, "pets", False)
+        places = searches.read_new(conn, v, "pets", settings, embedder, ai, False)
+        searches.remember(conn, v, key, searches.combine(search(conn, v, "pets", settings, embedder), places, False, conn, v))
+        return [(r["start"], r["end"]) for r in places]
+
+    assert ask() == [(10, 12), (980, 982)]
+    full = searches.answered(conn, [v], "pets")
+    assert full[1] == [] and full[2] == 0
+
+    db.save_window(conn, v["id"], 1000, 1400, [spoken(1001, "still that dog"), spoken(1300, "one more dog")], [], "fake")
+    _, unread, tokens = searches.answered(conn, [v], "pets")
+    assert len(unread) == 1 and 0 < tokens < finding.reading(conn, v["id"])
+    ai.asked, ai.places = [], [place(3, 3), place(4, 4), place(0, 0)]  # the last one was not given this time
+    assert ask() == [(10, 12), (980, 1002.5), (1300, 1301.5)]
+    assert len(ai.asked) == 1 and "my dog is great" not in ai.asked[0] and "still that dog" in ai.asked[0]
+    assert len(searches.cached(conn, v, "pets", False)["results"]) == 3
+    assert conn.execute("SELECT count(*) FROM ai_answers").fetchone()[0] == 1
+
+
+def test_another_question_or_ai_reads_everything(conn, video, keys):
+    v = video(spoken(10, "my dog is great"))
+    searches.remember(conn, v, searches.cache_key(conn, v, "pets", False), {"results": []})
+    db.save_window(conn, v["id"], 1000, 1100, [spoken(1001, "still")], [], "fake")
+    assert searches.before_it_grew(conn, v, " PETS ", False)[0] == 1000
+    assert searches.before_it_grew(conn, v, "pets", True) is None  # only the likely parts were read
+    assert searches.before_it_grew(conn, v, "cats", False) is None
+    providers.configure("openai", key="sk-1", model="gpt-x")
+    assert providers.in_use()[0] == "openai" and searches.before_it_grew(conn, v, "pets", False) is None
 
 
 def test_transcribing_makes_room_for_the_local_ai(client, fake, ready, monkeypatch):

@@ -16,6 +16,7 @@ log = logging.getLogger(__name__)
 VERSION = 2  # raise it when answers to the same question would change
 UNWATCHED = 120  # seconds. A search in many videos stops when the panel no longer asks how it goes
 IN_A_ROW = 3     # so many videos may fail before we stop asking
+OVERLAP = 60     # seconds that are read again when a live stream has grown, so nothing is cut in half
 
 
 class Stopped(Exception):
@@ -48,18 +49,40 @@ class Search:
                 "reading": self.reading, "fraction": (self.done + self.part) / self.total}
 
 
+def asked(query, whole) -> list:
+    """The same question to the same AI."""
+    return [VERSION, *providers.in_use(), " ".join(query.lower().split()), whole]
+
+
 def cache_key(conn, video, query, whole) -> str:
     # The 10 was once a setting. It stays, so answers from then are still found.
-    return json.dumps([VERSION, *providers.in_use(), " ".join(query.lower().split()), whole,
-                       db.transcribed_until(conn, video["id"]), 10])
+    return json.dumps([*asked(query, whole), db.transcribed_until(conn, video["id"]), 10])
+
+
+def before_it_grew(conn, video, query, whole) -> tuple[float, dict] | None:
+    """An answer from when less of this video was transcribed, and up to which second: a live stream goes on."""
+    now, good, best = db.transcribed_until(conn, video["id"]), [asked(query, True)], None
+    if not whole:
+        good.append(asked(query, False))
+    for row in conn.execute("SELECT question, answer FROM ai_answers WHERE video_id=?", (video["id"],)):
+        *question, until, _ = json.loads(row["question"])
+        if question in good and until < now and (best is None or until > best[0]):
+            best = until, row["answer"]
+    return best and (best[0], opened(best[1]))
+
+
+def new_from(before) -> float:
+    return max(0, before[0] - OVERLAP) if before else 0
 
 
 def cached(conn, video, query, whole) -> dict | None:
     row = conn.execute("SELECT answer FROM ai_answers WHERE video_id=? AND question=?",
                        (video["id"], cache_key(conn, video, query, whole))).fetchone()
-    if not row:
-        return None
-    answer, early = json.loads(row["answer"]), config.load().start_early_seconds
+    return opened(row["answer"]) if row else None
+
+
+def opened(stored) -> dict:
+    answer, early = json.loads(stored), config.load().start_early_seconds
     for places in ("results", "left_out", "related", "chat_only"):
         for r in answer.get(places, ()):
             if r["match"] != "chat":  # that one starts before the viewers reacted
@@ -75,7 +98,7 @@ def answered(conn, videos, query) -> tuple[list, list, int]:
         answer = cached(conn, video, query, True) or cached(conn, video, query, False)
         if not answer:
             unread.append(video)
-            tokens += reading(conn, video["id"])
+            tokens += reading(conn, video["id"], new_from(before_it_grew(conn, video, query, False)))
         elif answer["results"]:
             found.append(describe_video(conn, video, answer["results"]))
     return found, unread, tokens
@@ -164,7 +187,7 @@ class Searches:
         result = search(conn, video, query, settings, embedder)
         key = cache_key(conn, video, query, whole)
         try:
-            found = self._with_ai(mine, step, lambda provider: find(conn, video, query, settings, embedder, provider, whole, step))
+            found = self._with_ai(mine, step, lambda provider: read_new(conn, video, query, settings, embedder, provider, whole, step=step))
         except AIError as e:
             if mine.stopping:
                 raise Stopped from None
@@ -198,7 +221,7 @@ class Searches:
                     mine.reading = {"title": video["title"], "channel": video["channel"], "site": site}
                     try:
                         key = cache_key(conn, video, query, False)
-                        places = find(conn, video, query, settings, embedder, provider, step=lambda text: watched(mine.step), extra=extra,
+                        places = read_new(conn, video, query, settings, embedder, provider, False, step=lambda text: watched(mine.step), extra=extra,
                                       read=lambda fraction: setattr(mine, "part", fraction))
                         answer = combine(search(conn, video, query, settings, embedder), places, False, conn, video)
                         remember(conn, video, key, answer)
@@ -246,8 +269,34 @@ class Searches:
             return work()
 
 
+def read_new(conn, video, query, settings, embedder, provider, whole, **options) -> list[dict]:
+    """The places in a video. What this AI read earlier for the same question is not read again."""
+    before = before_it_grew(conn, video, query, whole)
+    places = find(conn, video, query, settings, embedder, provider, whole, since=new_from(before), **options)
+    return join(before[1]["results"], places) if before else places
+
+
+def join(old, new) -> list[dict]:
+    """Two lists of places. One that goes on where the other stopped becomes one place."""
+    out = []
+    for place in sorted([*old, *new], key=lambda r: r["start"]):
+        last = out[-1] if out else None
+        if not last or place["start"] - last["end"] >= 20:
+            out.append(dict(place))
+            continue
+        if place["confidence"] == "strong" != last["confidence"]:
+            last.update(confidence="strong", summary=place["summary"], quotes=place["quotes"])
+        last["end"] = max(last["end"], place["end"])
+    return out
+
+
 def remember(conn, video, key, answer):
+    """Takes the place of answers to the same question from when less was transcribed."""
+    same = json.loads(key)[:-2]
     with conn:
+        for row in conn.execute("SELECT question FROM ai_answers WHERE video_id=?", (video["id"],)).fetchall():
+            if json.loads(row["question"])[:-2] == same:
+                conn.execute("DELETE FROM ai_answers WHERE video_id=? AND question=?", (video["id"], row["question"]))
         conn.execute("INSERT OR REPLACE INTO ai_answers VALUES (?, ?, ?)", (video["id"], key, json.dumps(answer)))
 
 

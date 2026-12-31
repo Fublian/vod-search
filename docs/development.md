@@ -102,6 +102,7 @@ cd companion; ..\.venv\Scripts\python.exe -m pytest -q
 - The AI returns line numbers only. Summaries are its own words; the panel shows them next to real quotes.
 - Claude uses the `anthropic` SDK. All others use `openai_compatible.py`; not every one supports `json_schema`, so it falls back and every answer is validated.
 - Never start an AI search without a click: it costs money or graphics memory. Reopening the panel only shows stored answers (`cached_only`). Raise `VERSION` in `ai/searches.py` after changing prompts or selection.
+- Answers are stored for each video, question, provider and model, with up to where the video was transcribed (`cache_key`). When that has grown, only the new part is read, from a minute before it, and joined to the earlier answer (`read_new`, `join`), which it then replaces. They are about 1 KB each and go away with the video.
 - Graphics memory shown in the panel is measured live by Windows (`gpu.py`).
 
 ### Chat (`chat.py`, `search/chat.py`)

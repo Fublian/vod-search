@@ -55,15 +55,15 @@ def all_lines(conn, video_id) -> list[dict]:
     return [{**line, "segment": row["id"]} for row in rows for line in split_line(db.as_segment(row))]
 
 
-def collect(conn, video_id, query, extra, lines, settings, embedder) -> list[int]:
+def collect(conn, video_id, query, extra, lines, settings, embedder, since=0) -> list[int]:
     """Indexes of the lines worth reading: around spoken words and in passages with a similar meaning.
 
-    Reciprocal rank fusion: what several searches agree on comes first."""
+    Reciprocal rank fusion: what several searches agree on comes first. since: only from this second on."""
     size = PASSAGE
     scores: dict[int, float] = {}
 
     def add(places, weight):
-        for rank, at in enumerate(dict.fromkeys(int(t // size) for t in places)):
+        for rank, at in enumerate(dict.fromkeys(int(t // size) for t in places if t >= since)):
             scores[at] = scores.get(at, 0) + weight / (20 + rank)
 
     def spoken(text):
@@ -80,15 +80,15 @@ def collect(conn, video_id, query, extra, lines, settings, embedder) -> list[int
             add(spoken(term), 1)
     if settings.chat_hints:  # viewers spell names right where speech recognition may not
         for text in (query, *extra):
-            found = chat_moments(conn, video_id, text)[:5]
+            found = [m for m in chat_moments(conn, video_id, text) if m["start"] >= since][:5]
             add([m["start"] - back for m in found for back in (DELAY / 2, DELAY * 1.5)], 1)
     for text in (query, " ".join([query, *extra])):
-        found = find_related(conn, video_id, embedder.question(text), embedder.name, limit=PASSAGES)
+        found = find_related(conn, video_id, embedder.question(text), embedder.name, limit=PASSAGES, since=since)
         add([(r["start_s"] + r["end_s"]) / 2 for r, _ in found], 1.5)
 
     best = sorted(scores, key=lambda at: -scores[at])[:PASSAGES]
     return [i for i, line in enumerate(lines)
-            if any(at * size - MARGIN <= line["start"] < (at + 1) * size + MARGIN for at in best)]
+            if line["start"] >= since and any(at * size - MARGIN <= line["start"] < (at + 1) * size + MARGIN for at in best)]
 
 
 def as_text(lines, indexes) -> str:
@@ -164,28 +164,29 @@ def related_words(provider, query) -> list[str]:
     return provider.complete(EXPAND, f"Subject: {query}", Terms).terms[:12]
 
 
-def reading(conn, video_id) -> int:
-    """About how many tokens the AI reads for a normal search in this video."""
+def reading(conn, video_id, since=0) -> int:
+    """About how many tokens the AI reads for a normal search in this video, from this second on."""
     letters, first, last = conn.execute(
-        "SELECT coalesce(sum(length(text)), 0), min(start_s), max(end_s) FROM segments WHERE video_id=?", (video_id,)).fetchone()
+        "SELECT coalesce(sum(length(text)), 0), min(start_s), max(end_s) FROM segments WHERE video_id=? AND start_s>=?",
+        (video_id, since)).fetchone()
     if not letters:
         return 0
     return int(letters * TOKENS_PER_LETTER * min(1, PASSAGES * (PASSAGE + 2 * MARGIN) / max(1, last - first)))
 
 
 def find(conn, video, query, settings, embedder, provider, whole=False, step=lambda text: None, extra=None,
-         read=lambda fraction: None) -> list[dict]:
+         read=lambda fraction: None, since=0) -> list[dict]:
     """step(text) tells the user what is happening, and may raise to stop. extra: related words, if they are known.
-    read(fraction): how much of what it reads in this video is done."""
+    read(fraction): how much of what it reads in this video is done. since: only read from this second on."""
     lines = all_lines(conn, video["id"])
-    if whole:
-        indexes = list(range(len(lines)))
-    else:
+    indexes = [i for i, line in enumerate(lines) if line["start"] >= since]
+    # A short new part is read completely: that is no more than the passages, and needs no related words.
+    if not (whole or since and (not indexes or lines[indexes[-1]]["end"] - since <= PASSAGES * PASSAGE)):
         if extra is None:
             step("Thinking of related words")
             extra = related_words(provider, query)
         step("Collecting passages")
-        indexes = collect(conn, video["id"], query, extra, lines, settings, embedder)
+        indexes = collect(conn, video["id"], query, extra, lines, settings, embedder, since)
     places, to_read = [], parts(lines, indexes, provider.part_words)
     for number, part in enumerate(to_read, 1):
         step(f"Reading part {number} of {len(to_read)}" if len(to_read) > 1 else "Reading the passages")

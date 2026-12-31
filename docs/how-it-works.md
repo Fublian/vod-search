@@ -88,6 +88,8 @@ flowchart TD
 - **Times and quotes always come from the library**, never from the AI. It can only point to lines it was given.
 - **The answer says how much was searched**: "No match in the 92% that has been transcribed", never "not discussed".
 - **Chat is a hint, not proof.** It helps the AI to find passages. What only viewers wrote is in a separate list.
+- **Nothing is read twice.** Answers are kept for each video, question and AI, so a search over a whole week only reads the
+  videos that this AI has not read for that question. Of a live stream that has grown, it only reads the new part.
 - *Check the whole video with AI* reads the whole transcript instead of the likely parts: slower, but it misses less.
 - *Search all* does the same for many videos, one after the other, and shows results as they are found.
 
